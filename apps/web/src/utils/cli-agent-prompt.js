@@ -17,9 +17,10 @@ const PROMPTS = {
 3. **查看邮件详情**: GET /cli/emails/:id
 4. **下载邮件附件**: GET /cli/attachments/:key (继续携带相同的 Bearer Token)
 5. **发送邮件**: POST /cli/emails/send
-   - JSON Body: {"to": "xxx@domain.com", "subject": "标题", "body": "纯文本正文", "accountId": 1, "requestId": "16-128位唯一防重发字符串"}
+   - JSON Body: {"to": "xxx@domain.com", "subject": "标题", "body": "纯文本正文", "requestId": "16-128位唯一防重发字符串"}（可传 accountId 指定发件邮箱，省略时使用网页默认发件地址）
 6. **回复邮件**: POST /cli/emails/:id/reply
-   - JSON Body: {"body": "回复正文", "requestId": "16-128位唯一字符串"} (自动以收件别名回复并附带引用)
+   - JSON Body: {"body": "回复正文", "requestId": "16-128位唯一字符串"}（自动以原邮件所属邮箱回复并附带引用）
+   - 新邮件和回复均可附带 attachments: [{"filename": "hello.txt", "content": "SGVsbG8K", "contentType": "text/plain"}]。content 是文件的 Base64 内容，contentType 可省略。附件需要数据库补丁 329。
 7. **标记已读**: PUT /cli/emails/:id/read
 8. **删除邮件**: DELETE /cli/emails/:id
 9. **管理收件 Webhook**: GET/PUT/DELETE /cli/webhooks/:accountId；POST /secret 轮换密钥，POST /test 测试，GET /deliveries 查看记录，POST /deliveries/:eventId/retry 重试。完整字段见在线文档。先 GET revision 再修改；选择 all 或 allowlist，密钥独立于 CLI Token。
@@ -42,9 +43,10 @@ const PROMPTS = {
 3. **Read a message**: GET /cli/emails/:id
 4. **Download an attachment**: GET /cli/attachments/:key (send the same Bearer token)
 5. **Send a message**: POST /cli/emails/send
-   - JSON body: {"to": "xxx@domain.com", "subject": "Subject", "body": "Plain-text body", "accountId": 1, "requestId": "16-128 character unique idempotency key"}
+   - JSON body: {"to": "xxx@domain.com", "subject": "Subject", "body": "Plain-text body", "requestId": "16-128 character unique idempotency key"} (set accountId to override the default sender in web settings)
 6. **Reply to a message**: POST /cli/emails/:id/reply
-   - JSON body: {"body": "Reply body", "requestId": "16-128 character unique string"} (replies automatically from the alias that received the original, and quotes the history)
+   - JSON body: {"body": "Reply body", "requestId": "16-128 character unique string"} (uses the mailbox of the original message and quotes the history)
+   - New messages and replies can include attachments: [{"filename": "hello.txt", "content": "SGVsbG8K", "contentType": "text/plain"}]. Encode file content as Base64. The MIME contentType is optional. Attachments require database patch 329.
 7. **Mark a message as read**: PUT /cli/emails/:id/read
 8. **Delete a message**: DELETE /cli/emails/:id
 9. **Manage incoming webhooks**: GET/PUT/DELETE /cli/webhooks/:accountId; POST /secret to rotate, POST /test, GET /deliveries, POST /deliveries/:eventId/retry. See the online docs for fields. GET revision before editing; explicitly choose all or allowlist. Use a secret separate from the CLI Token.

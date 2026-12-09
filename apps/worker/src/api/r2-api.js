@@ -10,10 +10,12 @@ app.get('/cli/attachments/*', serveAttachment);
 
 async function serveAttachment(c) {
 	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'attachment-download', 60);
-	const prefix = c.req.path.startsWith('/cli/') ? '/cli/attachments/' : '/attachment/';
+	// Keep escapes intact until decoding the stored key once.
+	const pathname = new URL(c.req.url).pathname;
+	const prefix = pathname.startsWith('/cli/') ? '/cli/attachments/' : '/attachment/';
 	let key;
 	try {
-		key = decodeURIComponent(c.req.path.slice(prefix.length));
+		key = decodeURIComponent(pathname.slice(prefix.length));
 	} catch {
 		throw new BizError('Attachment not found', 404);
 	}

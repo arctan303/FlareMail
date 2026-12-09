@@ -47,7 +47,8 @@ export const attConst = {
 	},
 	type: {
 		ATT: 0,
-		EMBED: 1
+		EMBED: 1,
+		SAVED: 2
 	}
 }
 

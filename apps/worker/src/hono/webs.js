@@ -12,6 +12,7 @@ import '../api/setting-api';
 import '../api/account-api';
 import '../api/star-api';
 import '../api/r2-api';
+import '../api/saved-attachment-api';
 import '../api/my-api';
 import '../api/init-api';
 import '../api/cli-api';

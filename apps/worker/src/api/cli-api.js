@@ -13,6 +13,7 @@ import BizError from '../error/biz-error';
 import securityService from '../service/security-service';
 import { readSendBody } from './send-body';
 import { ownedMailIdentities, replyRecipientLists } from '../utils/mail-recipients';
+import { sendLimits } from '../utils/send-validator';
 
 function textToHtml(text) {
 	return String(text || '')
@@ -27,6 +28,30 @@ function textToHtml(text) {
 async function selectOwnedEmail(c, emailId, userId) {
 	if (!Number.isInteger(emailId) || emailId <= 0) return null;
 	return emailService.selectById(c, emailId, userId);
+}
+
+async function resolveCliSender(c, userId, requestId, replyAccountId) {
+	// Keep the effective sender of an existing request when the default or reply alias changes.
+	const receipt = await c.env.db.prepare(`SELECT e.account_id AS accountId
+		FROM send_request AS r JOIN email AS e ON e.email_id = r.email_id AND e.user_id = r.user_id
+		WHERE r.user_id = ? AND r.request_id = ?`).bind(userId, String(requestId).trim()).first();
+	return receipt?.accountId || replyAccountId || (await accountService.getDefaultSendAccount(c, userId))?.accountId;
+}
+
+async function sendCliMail(c, userId, params) {
+	const { attachments: input = [] } = params;
+	if (!Array.isArray(input)) throw new BizError('Attachments must be an array.', 400);
+	if (input.length > sendLimits.maxAttachments) {
+		throw new BizError(`A message can have at most ${sendLimits.maxAttachments} attachments.`, 400);
+	}
+	const attachments = input.map(attachment => ({
+		filename: typeof attachment?.filename === 'string' ? attachment.filename : '',
+		content: attachment?.content,
+		type: attachment?.contentType,
+	}));
+	const delivery = await emailService.send(c, { ...params, attachments }, userId, { requirePayloadHash: attachments.length > 0 });
+	const sent = Array.isArray(delivery) ? delivery[0] : delivery;
+	return c.json(result.ok({ id: sent.emailId, status: sent.status, requestId: sent.requestId || params.requestId, warning: sent.deliveryWarning || null }));
 }
 
 // GET /cli/accounts
@@ -167,7 +192,7 @@ app.get('/cli/emails/:id', async (c) => {
 			filename: a.filename,
 			size: a.size,
 			mimeType: a.mimeType,
-			url: `/api/cli/attachments/${a.key}`
+			url: `/api/cli/attachments/${a.key.split('/').map(encodeURIComponent).join('/')}`
 		}))
 	}));
 });
@@ -185,16 +210,10 @@ app.post('/cli/emails/send', async (c) => {
 		throw new BizError('to and subject are required');
 	}
 
-	let useAccountId = accountId;
-	if (!useAccountId) {
-		const accounts = await accountService.list(c, { size: 1 }, userId);
-		if (!accounts.length) {
-			throw new BizError('No email account available');
-		}
-		useAccountId = accounts[0].accountId;
-	}
+	const useAccountId = accountId || await resolveCliSender(c, userId, params.requestId);
+	if (!useAccountId) throw new BizError('No email account available');
 
-	const sendParams = {
+	return sendCliMail(c, userId, {
 		accountId: useAccountId,
 		receiveEmail: typeof to === 'string' ? [to] : to,
 		subject,
@@ -202,13 +221,10 @@ app.post('/cli/emails/send', async (c) => {
 		content: textToHtml(body),
 		cc: cc ?? [],
 		bcc: bcc ?? [],
+		attachments: params.attachments,
 		sendType: 'new',
 		requestId: params.requestId,
-	};
-
-	const result_ = await emailService.send(c, sendParams, userId);
-	const sent = Array.isArray(result_) ? result_[0] : result_;
-	return c.json(result.ok({ id: sent.emailId, status: sent.status, requestId: sent.requestId || params.requestId, warning: sent.deliveryWarning || null }));
+	});
 });
 
 // POST /cli/emails/:id/reply
@@ -239,11 +255,10 @@ app.post('/cli/emails/:id/reply', async (c) => {
 	const body = (params.body || '') + quoteHeader + (originalBody ? `> ${originalBody.split('\n').join('\n> ')}` : '');
 
 	const originalAccount = await accountService.selectOwnedById(c, original.accountId, userId);
-	const fallbackAccounts = originalAccount ? [] : await accountService.list(c, { size: 1 }, userId);
-	const replyAccountId = originalAccount?.accountId || fallbackAccounts[0]?.accountId;
+	const replyAccountId = await resolveCliSender(c, userId, params.requestId, originalAccount?.accountId);
 	if (!replyAccountId) throw new BizError('No email account available');
 
-	const sendParams = {
+	return sendCliMail(c, userId, {
 		accountId: replyAccountId,
 		receiveEmail: replyRecipients,
 		subject: replySubject,
@@ -251,14 +266,11 @@ app.post('/cli/emails/:id/reply', async (c) => {
 		content: textToHtml(body),
 		cc: [...reply.cc, ...(Array.isArray(params.cc) ? params.cc : [])],
 		bcc: params.bcc ?? [],
+		attachments: params.attachments,
 		sendType: 'reply',
 		emailId,
 		requestId: params.requestId,
-	};
-
-	const result_ = await emailService.send(c, sendParams, userId);
-	const sent = Array.isArray(result_) ? result_[0] : result_;
-	return c.json(result.ok({ id: sent.emailId, status: sent.status, requestId: sent.requestId || params.requestId, warning: sent.deliveryWarning || null }));
+	});
 });
 
 // PUT /cli/emails/:id/read

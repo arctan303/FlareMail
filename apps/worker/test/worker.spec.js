@@ -1009,6 +1009,141 @@ describe('outgoing mail and forwarding boundaries', () => {
 		expect(outgoing.accountId).toBe(alias.accountId);
 	});
 
+	it('delivers the supplied CLI attachment bytes on new mail and replies', async () => {
+		const sender = 'cli-binary-sender@example.com';
+		const recipient = 'cli-binary-recipient@example.com';
+		const senderId = await createLegacyUser(sender, 'cli-binary-sender-password');
+		const recipientId = await createLegacyUser(recipient, 'cli-binary-recipient-password');
+		const senderToken = await userService.genCliToken({ env }, senderId);
+		const recipientToken = await userService.genCliToken({ env }, recipientId);
+		const cli = (path, token, body) => api(`/api/cli${path}`, {
+			method: body ? 'POST' : 'GET',
+			headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+			body: body && JSON.stringify(body),
+		});
+		const attachment = { filename: '样本.dat#revision%\\draft', contentType: 'application/octet-stream', content: 'AP+A' };
+		const send = (path, token, payload) => cli(path, token, {
+			...payload, attachments: [attachment],
+		});
+		const receivedId = async (userId, subject) => {
+			const rows = await env.db.prepare('SELECT email_id AS id FROM email WHERE user_id = ? AND type = 0 AND subject = ?')
+				.bind(userId, subject).all();
+			expect(rows.results).toHaveLength(1);
+			return rows.results[0].id;
+		};
+		const expectReceivedAttachment = async (id, ownerToken, otherToken) => {
+			const response = await cli(`/emails/${id}`, ownerToken);
+			expect(response.status).toBe(200);
+			const { attachments } = (await response.json()).data;
+			expect(attachments).toEqual([expect.objectContaining({ filename: attachment.filename, mimeType: attachment.contentType, size: 3 })]);
+			const download = await api(attachments[0].url, { headers: { Authorization: `Bearer ${ownerToken}` } });
+			expect(download.status).toBe(200);
+			expect(download.headers.get('Content-Disposition')).toContain(encodeURIComponent(attachment.filename));
+			expect(new Uint8Array(await download.arrayBuffer())).toEqual(Uint8Array.of(0, 255, 128));
+			const other = await cli(`/emails/${id}`, otherToken);
+			expect(other.status).toBe(404);
+		};
+
+		const newMail = { to: recipient, subject: 'CLI binary fixture', body: 'file attached', requestId: 'cli_binary_send_0001' };
+		const sent = await send('/emails/send', senderToken, newMail);
+		expect(sent.status).toBe(200);
+		const { id: sentId } = (await sent.json()).data;
+		const replay = await send('/emails/send', senderToken, newMail);
+		expect(replay.status).toBe(200);
+		expect((await replay.json()).data.id).toBe(sentId);
+		const changed = await cli('/emails/send', senderToken, { ...newMail, attachments: [{ ...attachment, content: 'Af+A' }] });
+		expect(changed.status).toBe(409);
+		const incoming = await receivedId(recipientId, newMail.subject);
+		await expectReceivedAttachment(incoming, recipientToken, senderToken);
+
+		const reply = { body: 'file returned', replyAll: true, requestId: 'cli_binary_reply_0001' };
+		const replyPath = `/emails/${incoming}/reply`;
+		const replied = await send(replyPath, recipientToken, reply);
+		expect(replied.status).toBe(200);
+		const replyReplay = await send(replyPath, recipientToken, reply);
+		expect(replyReplay.status).toBe(200);
+		expect((await replyReplay.json()).data.id).toBe((await replied.json()).data.id);
+		const invalid = await cli(replyPath, recipientToken, {
+			...reply, requestId: 'cli_binary_invalid_01', attachments: [{ ...attachment, content: 'AA=' }],
+		});
+		expect(invalid.status).toBe(400);
+		await expectReceivedAttachment(await receivedId(senderId, `Re: ${newMail.subject}`), senderToken, recipientToken);
+	});
+
+	it('uses an encoded download URL for CLI attachments with legacy reserved characters', async () => {
+		const mailbox = 'cli-legacy-attachment@example.com';
+		const userId = await createLegacyUser(mailbox, 'cli-legacy-attachment-password');
+		const accountId = await accountIdFor(mailbox);
+		const { emailId } = await env.db.prepare(`INSERT INTO email(user_id, account_id, type, status, subject)
+			VALUES (?, ?, 0, 0, 'Legacy attachment') RETURNING email_id AS emailId`).bind(userId, accountId).first();
+		const key = 'attachments/legacy.txt#draft?100%';
+		await env.r2.put(key, 'legacy contents');
+		await env.db.prepare(`INSERT INTO attachments(user_id, email_id, account_id, key, filename, mime_type, size)
+			VALUES (?, ?, ?, ?, 'legacy.txt#draft?100%', 'text/plain', 15)`).bind(userId, emailId, accountId, key).run();
+		const token = await userService.genCliToken({ env }, userId);
+		const headers = { Authorization: `Bearer ${token}` };
+		const detail = await api(`/api/cli/emails/${emailId}`, { headers });
+		expect(detail.status).toBe(200);
+		const [attachment] = (await detail.json()).data.attachments;
+		expect(attachment.url).toContain('%23draft%3F100%25');
+		const download = await api(attachment.url, { headers });
+		expect(download.status).toBe(200);
+		expect(new TextDecoder().decode(await download.arrayBuffer())).toBe('legacy contents');
+	});
+
+	it('uses the web default sender for CLI new mail and preserves explicit and reply senders', async () => {
+		const mailbox = 'cli-default-sender@example.com';
+		const password = 'cli-default-sender-password';
+		const userId = await createLegacyUser(mailbox, password);
+		const primaryId = await accountIdFor(mailbox);
+		const preferred = await accountService.adminAdd({ env }, { userId, email: 'cli-preferred-sender@example.com' });
+		const replyAlias = await accountService.adminAdd({ env }, { userId, email: 'cli-reply-sender@example.com' });
+		const cookie = await login(mailbox, password);
+		const settingsHeaders = { Cookie: cookie, Origin: 'http://localhost:8787', 'Content-Type': 'application/json' };
+		const setDefault = async accountId => {
+			const response = await api('/api/account/setDefaultSend', {
+				method: 'PUT', headers: settingsHeaders, body: JSON.stringify({ accountId }),
+			});
+			expect(response.status).toBe(200);
+		};
+		await setDefault(preferred.accountId);
+		const get = await api('/api/account/getDefaultSend', { headers: settingsHeaders });
+		expect(get.status).toBe(200);
+		expect((await get.json()).data.accountId).toBe(preferred.accountId);
+
+		const token = await userService.genCliToken({ env }, userId);
+		const cli = (path, payload) => api(`/api/cli/emails/${path}`, {
+			method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+			body: JSON.stringify(payload),
+		});
+		const sendAs = async (path, payload, expectedAccountId) => {
+			const response = await cli(path, payload);
+			expect(response.status).toBe(200);
+			const { id } = (await response.json()).data;
+			const persisted = await env.db.prepare('SELECT account_id AS accountId FROM email WHERE email_id = ?').bind(id).first();
+			expect(persisted.accountId).toBe(expectedAccountId);
+			return id;
+		};
+		const newMail = { to: mailbox, subject: 'CLI sender choice', body: 'test' };
+		const implicit = { ...newMail, requestId: 'cli_default_send_0001' };
+		const sentId = await sendAs('send', implicit, preferred.accountId);
+		await setDefault(primaryId);
+		expect(await sendAs('send', implicit, preferred.accountId)).toBe(sentId);
+		expect((await cli('send', { ...implicit, accountId: primaryId })).status).toBe(409);
+		await sendAs('send', { ...newMail, requestId: 'cli_default_after_001' }, primaryId);
+		await setDefault(preferred.accountId);
+		await sendAs('send', { ...newMail, requestId: 'cli_explicit_send_001', accountId: primaryId }, primaryId);
+		const original = await env.db.prepare(`INSERT INTO email(user_id, account_id, type, status, send_email, subject)
+			VALUES (?, ?, 0, 0, ?, 'CLI sender reply source') RETURNING email_id AS id`).bind(userId, replyAlias.accountId, mailbox).first();
+		await sendAs(`${original.id}/reply`, { body: 'reply', requestId: 'cli_default_reply_001' }, replyAlias.accountId);
+		const deleted = await api(`/api/account/delete?accountId=${replyAlias.accountId}`, { method: 'DELETE', headers: settingsHeaders });
+		expect(deleted.status).toBe(200);
+		const reply = { body: 'reply', requestId: 'cli_default_reply_002' };
+		const replyId = await sendAs(`${original.id}/reply`, reply, preferred.accountId);
+		await setDefault(primaryId);
+		expect(await sendAs(`${original.id}/reply`, reply, preferred.accountId)).toBe(replyId);
+	});
+
 	it('does not allow a reply to reference another user message', async () => {
 		const attacker = 'reply-attacker@example.com';
 		const victim = 'reply-victim@example.com';

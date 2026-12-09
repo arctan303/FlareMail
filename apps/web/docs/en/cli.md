@@ -40,8 +40,8 @@ These endpoints only access the token owner's data. Replace `:id` with a message
 | GET | https://mail.example.com/api/cli/emails | List messages |
 | GET | https://mail.example.com/api/cli/emails/:id | Plain-text body and attachment metadata |
 | GET | https://mail.example.com/api/cli/attachments/:key | Download an attachment with the same Bearer token |
-| POST | https://mail.example.com/api/cli/emails/send | Send plain-text mail |
-| POST | https://mail.example.com/api/cli/emails/:id/reply | Reply with quoted history |
+| POST | https://mail.example.com/api/cli/emails/send | Send plain-text mail with optional attachments |
+| POST | https://mail.example.com/api/cli/emails/:id/reply | Reply with quoted history and optional attachments |
 | PUT | https://mail.example.com/api/cli/emails/:id/read | Mark as read |
 | DELETE | https://mail.example.com/api/cli/emails/:id | Delete a message |
 
@@ -115,7 +115,9 @@ Records show pending/sending/delivered/failed/cancelled, attempts, httpStatus, f
 
 ## Send and reply
 
-Sending requires `to` and `subject`. `to` accepts one address or an array; optional `cc` and `bcc` accept address arrays, with at most 20 unique recipients in total. `body` is optional plain text. Optional `accountId` selects your sender mailbox; otherwise the server chooses an available mailbox. `requestId` is required: a unique string of 16–128 bytes. Cc/Bcc require database patch 329. Attachment uploads remain unsupported by this CLI endpoint.
+New mail requires `to`, `subject`, a plain-text `body`, and `requestId`. `to` accepts one address or an array. Optional `cc` and `bcc` accept address arrays, with at most 20 unique recipients in total. Set `accountId` to choose a sender explicitly. If omitted, the server uses the default sender from your web settings, then falls back to your active primary mailbox or another active mailbox if needed.
+
+New messages and replies accept an optional `attachments` array. Each entry contains `filename`, the Base64-encoded file `content`, and an optional MIME `contentType` that defaults to `application/octet-stream`. You may attach up to 10 files, up to 10 MiB per file and 20 MiB in total after decoding. The full request is limited to 32 MiB, and your sending provider may impose a lower limit. CLI attachments and Cc/Bcc use database patch 329. See [Sending mail](/docs/en/sending).
 
 Pass `"replyAll":true` when replying to include Reply-To and the original To/Cc while excluding your own addresses. Bcc is never added automatically. Only a sender can read their own Bcc list. Deletion moves mail to the 30-day Trash, with recovery available in the web UI. Reusing a requestId with changed recipients, body or attachments returns 409; retries must keep the original payload.
 
@@ -123,21 +125,21 @@ Pass `"replyAll":true` when replying to include Reply-To and the original To/Cc 
 curl 'https://mail.example.com/api/cli/emails/send' \
   -H 'Authorization: Bearer <YOUR_CLI_TOKEN>' \
   -H 'Content-Type: application/json' \
-  --data '{"to":"recipient@example.com","subject":"Hello","body":"Sent from CLI","accountId":1,"requestId":"cli-send-20260917-0001"}'
+  --data '{"to":"recipient@example.com","subject":"Hello","body":"File attached","requestId":"cli-send-20260917-0001","attachments":[{"filename":"hello.txt","content":"SGVsbG8K","contentType":"text/plain"}]}'
 ```
 
-Replies use JSON fields `body` and required `requestId`. The server selects the original message's mailbox, falling back to an available mailbox if necessary, creates a `Re:` subject and quotes the original:
+Replies require `requestId` and can include `body` and new attachments. The server uses the original message's mailbox, falling back to the default sender rules above if that mailbox was deleted. It adds a `Re:` subject and quotes the original.
 
 ```sh
 curl 'https://mail.example.com/api/cli/emails/1001/reply' \
   -H 'Authorization: Bearer <YOUR_CLI_TOKEN>' \
   -H 'Content-Type: application/json' \
-  --data '{"body":"Thanks!","requestId":"cli-reply-20260917-0001"}'
+  --data '{"body":"Thanks!","requestId":"cli-reply-20260917-0001","attachments":[{"filename":"reply.txt","content":"VGhhbmtzIQo=","contentType":"text/plain"}]}'
 ```
 
 Send and reply responses return `data` with `id`, `status`, `requestId`, and `warning`. Check `status` and `warning` for delivery results rather than relying only on request success.
 
-Generate a new `requestId` for each new send or reply. Reuse the original value when retrying a timed-out operation to avoid duplicate delivery.
+Generate a new `requestId` for each send or reply, using 16–128 letters, digits, underscores, or hyphens. Reuse the original ID and payload when retrying a timed-out operation to avoid duplicate delivery. If the web default sender changes, an unchanged retry still uses the sender recorded for that request.
 
 status is numeric: 0 received, 1 sent, 2 delivered, 3 bounced, 4 complained, 5 delayed, 6 saving, 7 unknown recipient, 8 failed. Provider acceptance does not guarantee placement in the recipient’s inbox; also inspect warning and actual receipt.
 

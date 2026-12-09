@@ -54,6 +54,11 @@
             :disabled="acc.disabled === true"
           />
         </el-select>
+        <button v-if="canSetDefault" type="button" class="default-sender-action"
+          :aria-disabled="isDefaultSender || savingDefaultSender" :aria-busy="savingDefaultSender"
+          @click="$emit('set-default')">
+          {{ $t(isDefaultSender ? 'mailRecovery.defaultSenderSelected' : 'mailRecovery.setDefaultSender') }}
+        </button>
       </div>
     </div>
 
@@ -84,6 +89,9 @@ import { useI18n } from "vue-i18n";
 
 const props = defineProps({
   modelValue: [String, Number],
+  canSetDefault: Boolean,
+  isDefaultSender: Boolean,
+  savingDefaultSender: Boolean,
   accountOptions: {
     type: Array,
     default: () => []
@@ -98,7 +106,7 @@ const props = defineProps({
   }
 });
 
-const emit = defineEmits(['update:modelValue', 'change', 'toggleMinimize', 'close']);
+const emit = defineEmits(['update:modelValue', 'change', 'toggleMinimize', 'close', 'set-default']);
 const { t } = useI18n();
 </script>
 
@@ -184,8 +192,8 @@ const { t } = useI18n();
 
 /* 全尺寸写信顶栏 */
 .compose-full-header {
-  height: 52px;
-  padding: 0 20px;
+  min-height: 52px;
+  padding: 6px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -215,7 +223,9 @@ const { t } = useI18n();
     .sender-select-group {
       display: flex;
       align-items: center;
-      gap: 8px;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+      min-width: 0;
 
       .sender-label {
         font-size: 13px;
@@ -225,8 +235,24 @@ const { t } = useI18n();
       }
 
       .sender-dropdown {
-        min-width: 240px;
-        max-width: 360px;
+        width: clamp(130px, 38vw, 300px);
+        max-width: 100%;
+      }
+
+      .default-sender-action {
+        border: 0;
+        border-radius: 6px;
+        padding: 0 6px;
+        min-height: 32px;
+        background: transparent;
+        color: var(--accent);
+        font-size: 13px;
+        white-space: nowrap;
+        cursor: pointer;
+
+        &[aria-disabled='true'] { color: var(--muted); cursor: default; }
+        &:hover:not([aria-disabled='true']) { background: var(--paper-soft); }
+        &:focus-visible { outline: 2px solid var(--accent); }
       }
     }
   }

@@ -72,6 +72,12 @@ const zh = {
 	cloudflareEmailRejected: "Cloudflare 拒绝了邮件，请检查邮件内容及发信配置。",
 	conversationViewLimit: "会话视图最多支持每位用户 10,000 封有效邮件。",
 	sendRequestTooLarge: '发信请求体超过 32 MiB 限制，请缩小正文或附件。',
+	savedAttachmentInvalid: '常用附件无效。',
+	savedAttachmentTooLarge: '上传的文件超过常用附件大小限制。',
+	savedAttachmentNeedsR2: '请绑定 R2 存储后再使用常用附件。',
+	savedAttachmentNeedsUpgrade: '应用数据库补丁 329 后即可使用常用附件。',
+	savedAttachmentOwnerChanged: '登录账号已切换，请重新打开常用附件后再试。',
+	savedAttachmentNotFound: '常用附件已不可用。请从邮件中移除该附件，或重新选择文件。',
 	invalidSendRequest: '发信请求体无效。',
 };
 

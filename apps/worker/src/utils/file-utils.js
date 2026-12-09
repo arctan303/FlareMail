@@ -17,7 +17,8 @@ const fileUtils = {
 	async createAttachmentKey(buff, filename) {
 		const hash = await this.getBuffHash(buff);
 		const unique = crypto.randomUUID().replace(/-/g, '');
-		return `${hash}-${unique}${this.getExtFileName(filename)}`;
+		const extension = this.getExtFileName(filename);
+		return `${hash}-${unique}${/^\.[a-z0-9]+$/i.test(extension) ? extension : ''}`;
 	},
 
 	base64ToDataStr(base64) {

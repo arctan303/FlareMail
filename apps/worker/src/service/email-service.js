@@ -25,6 +25,7 @@ import { conversationLimits, findConversation, groupConversations } from '../uti
 import managedDomainService from './managed-domain-service';
 import { sendPayloadHash } from '../utils/mail-recipients';
 import mailDeliveryService from './mail-delivery-service';
+import { savedAttachmentService, splitSavedAttachments } from './saved-attachment-service';
 
 const emailService = {
 	...emailSendService,
@@ -303,7 +304,8 @@ const emailService = {
 
 	// 邮件发送
 	async send(c, rawParams, userId, internalOptions = {}) {
-		const params = normalizeSendParams(rawParams);
+		const saved = internalOptions.allowSavedAttachments ? splitSavedAttachments(rawParams.attachments) : null;
+		const params = normalizeSendParams(saved ? { ...rawParams, attachments: saved.uploaded } : rawParams);
 		let { accountId, name, sendType, emailId, receiveEmail, cc, bcc, allRecipients, text, content, subject, attachments, requestId } = params;
 		const { resendTokens, r2Domain, send } = await settingService.query(c);
 		if (send === settingConst.send.CLOSE) throw new BizError(t('disabledSend'), 403);
@@ -396,9 +398,16 @@ const emailService = {
 			deliveryParams.replyTo = [internalOptions.forwardSource.sendEmail];
 			deliveryParams.headers = { 'X-FlareMail-Forwarded': '1', 'Auto-Submitted': 'auto-generated' };
 		}
-		const preparedCloudflareEmail = useCloudflareEmail ? await emailSendService.prepareCloudflareEmail(deliveryParams) : null;
-		const previousSend = await emailSendService.claimSendRequest(c, userId, requestId, await sendPayloadHash(params,
-			internalOptions.forwardSource ? { forwardSource: internalOptions.forwardSource.emailId, replyTo: deliveryParams.replyTo, headers: deliveryParams.headers } : {}), cc.length > 0 || bcc.length > 0 || Boolean(internalOptions.forwardSource));
+		let preparedCloudflareEmail = useCloudflareEmail && !saved ? await emailSendService.prepareCloudflareEmail(deliveryParams) : null;
+		const payloadContext = {};
+		if (internalOptions.forwardSource) {
+			Object.assign(payloadContext, { forwardSource: internalOptions.forwardSource.emailId, replyTo: deliveryParams.replyTo, headers: deliveryParams.headers });
+		}
+		// Saved IDs refer to immutable uploads. Include their positions in the
+		// receipt so a retry can replay even after the library entry is removed.
+		if (saved) payloadContext.savedAttachments = [...saved.references];
+		const previousSend = await emailSendService.claimSendRequest(c, userId, requestId, await sendPayloadHash(params, payloadContext),
+			cc.length > 0 || bcc.length > 0 || Boolean(saved || internalOptions.forwardSource || internalOptions.requirePayloadHash));
 		if (previousSend) return [previousSend];
 
 		let quotaReserved = false;
@@ -415,6 +424,14 @@ const emailService = {
 			if (warning && !deliveryWarnings.includes(warning)) deliveryWarnings.push(warning);
 		};
 		try {
+			let savedIds;
+			if (saved) {
+				const resolved = await savedAttachmentService.resolve(c, userId, saved.references, attachments, deliveryParams.attachments);
+				attachments = resolved.attachments;
+				savedIds = resolved.ids;
+				deliveryParams.attachments = [...imageDataList, ...attachments];
+				if (useCloudflareEmail) preparedCloudflareEmail = await emailSendService.prepareCloudflareEmail(deliveryParams);
+			}
 			if (!admin) {
 				await userService.reserveSendQuota(c, allRecipients.length, userId, requestId);
 				quotaReserved = true;
@@ -427,8 +444,9 @@ const emailService = {
 			if (imageDataList.length > 0) {
 				await attService.saveArticleAtt(c, imageDataList, userId, accountId, emailResult.emailId);
 			}
-			if (attachments.length > 0) {
-				await attService.saveSendAtt(c, attachments, userId, accountId, emailResult.emailId);
+			if (savedIds) await savedAttachmentService.attachToEmail(c, userId, accountId, emailResult.emailId, savedIds);
+			if (params.attachments.length > 0) {
+				await attService.saveSendAtt(c, params.attachments, userId, accountId, emailResult.emailId);
 			}
 
 			if (externalRecipients.length > 0) {

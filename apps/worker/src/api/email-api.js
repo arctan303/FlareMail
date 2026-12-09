@@ -25,7 +25,7 @@ app.delete('/email/delete', async (c) => {
 
 app.post('/email/send', async (c) => {
 	await securityService.rateLimit(c, 'SEND_RATE_LIMITER', 'email-send', 10);
-	const email = await emailService.send(c, await readSendBody(c), userContext.getUserId(c));
+	const email = await emailService.send(c, await readSendBody(c), userContext.getUserId(c), { allowSavedAttachments: true });
 	return c.json(result.ok(email));
 });
 

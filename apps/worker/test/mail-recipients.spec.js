@@ -353,6 +353,17 @@ describe.sequential('To/Cc/Bcc validation, delivery and privacy', () => {
     }
     expect((await api('/cli/emails/send', { to: addresses[1], cc: 'not-an-array', subject: 'invalid', body: 'body', requestId: crypto.randomUUID() }, token)).status).toBe(400);
   });
+  it('sends a CLI attachment through Resend', async () => {
+    const post = vi.spyOn(Resend.prototype, 'post').mockResolvedValue({ data: { id: 'cli-attachment-resend' }, error: null });
+    vi.spyOn(Resend.prototype, 'get').mockResolvedValue({ data: { message_id: '<cli-attachment@provider.test>' }, error: null });
+    const attachment = { filename: 'summary.txt', content: 'dGVzdA==', contentType: 'text/plain' };
+    const response = await api('/cli/emails/send', {
+      to: 'recipient@outside.test', subject: 'CLI Resend attachment', body: 'Attachment enclosed', requestId: crypto.randomUUID(), attachments: [attachment],
+    }, token);
+    expect(response.status).toBe(200);
+    expect(post).toHaveBeenCalledOnce();
+    expect(post.mock.calls[0][1].attachments).toEqual([expect.objectContaining({ filename: 'summary.txt', content: 'dGVzdA==', content_type: 'text/plain' })]);
+  });
   it('returns every retained owned identity including soft-deleted aliases without exposing another user', async () => {
     const alias='recipient-deleted-alias@example.com';
     await env.db.prepare('INSERT INTO account(email,user_id,is_del) VALUES (?,?,1)').bind(alias,boxes[0].userId).run();
@@ -380,11 +391,17 @@ describe.sequential('To/Cc/Bcc validation, delivery and privacy', () => {
     expect(replyRecipientLists({ type: 1, recipient: '[{"address":"peer@example.net"}]', cc: '[{"address":"copy@example.net"}]', bcc: '[{"address":"secret@example.net"}]' }, [], true))
       .toEqual({ receiveEmail: ['peer@example.net'], cc: ['copy@example.net'] });
   });
-  it('rejects Cc/Bcc on a legacy send_request table while allowing To-only compatibility', async () => {
+  it('requires payload hashes for Cc/Bcc and CLI attachments while keeping legacy To-only sends', async () => {
     await env.db.prepare('ALTER TABLE send_request DROP COLUMN payload_hash').run();
     try {
       expect((await api('/email/send', payload({ cc: [addresses[2]] }))).status).toBe(503);
       expect((await api('/email/send', payload())).status).toBe(200);
+      const cli = { to: addresses[1], subject: 'CLI before patch 329', body: 'body', requestId: crypto.randomUUID() };
+      const attachment = { filename: 'file.txt', content: 'dGVzdA==' };
+      const rejected = await api('/cli/emails/send', { ...cli, attachments: [attachment] }, token);
+      expect(rejected.status).toBe(503);
+      expect((await rejected.json()).message).toContain('329');
+      expect((await api('/cli/emails/send', cli, token)).status).toBe(200);
     } finally {
       await env.db.prepare("ALTER TABLE send_request ADD COLUMN payload_hash TEXT NOT NULL DEFAULT ''").run();
     }

@@ -40,8 +40,8 @@ curl 'https://mail.example.com/api/cli/emails?page=1&size=20&type=0&accountId=1'
 | GET | https://mail.example.com/api/cli/emails | 查询邮件列表 |
 | GET | https://mail.example.com/api/cli/emails/:id | 邮件纯文本正文与附件元信息 |
 | GET | https://mail.example.com/api/cli/attachments/:key | 下载附件，继续携带 Bearer Token |
-| POST | https://mail.example.com/api/cli/emails/send | 发送纯文本邮件 |
-| POST | https://mail.example.com/api/cli/emails/:id/reply | 回复并引用原邮件 |
+| POST | https://mail.example.com/api/cli/emails/send | 发送纯文本邮件，可带附件 |
+| POST | https://mail.example.com/api/cli/emails/:id/reply | 回复并引用原邮件，可带附件 |
 | PUT | https://mail.example.com/api/cli/emails/:id/read | 标记已读 |
 | DELETE | https://mail.example.com/api/cli/emails/:id | 删除邮件 |
 
@@ -115,7 +115,9 @@ URL 仅接受公网 HTTPS 域名与 443 端口，不接受 IP 字面量、内网
 
 ## 发送与回复
 
-发送 JSON 字段：`to`、`subject` 必填；`to`可为单个地址或地址数组，`cc`、`bcc`为可选地址数组，合计最多20个去重地址；`body`为可选纯文本。`accountId`为可选的发件邮箱ID，省略时服务器选择可用邮箱；`requestId`必填，16–128字节唯一字符串。Cc/Bcc需要数据库329，CLI仍不支持上传附件。
+新邮件必须提供 `to`、`subject`、纯文本 `body` 和 `requestId`。`to` 可为单个地址或地址数组，`cc`、`bcc` 为可选地址数组，合计最多 20 个去重地址。`accountId` 可指定发件邮箱，省略时使用网页个人设置中的默认发件地址。未设置或该地址无法使用时，优先选可用的主邮箱，其次选其他可用邮箱。
+
+新邮件和回复均支持可选的 `attachments` 数组。每项提供 `filename`、Base64 编码的文件内容 `content`，以及可选的 MIME 类型 `contentType`（默认为 `application/octet-stream`）。每封最多 10 个附件，解码后单件最多 10 MiB、合计最多 20 MiB。完整请求最多 32 MiB，发信通道还可能有更低的上限。CLI 附件和 Cc/Bcc 使用数据库补丁 329。详见[发信配置](/docs/zh/sending)。
 
 回复默认采用原有单独回复规则；传 `"replyAll":true` 使用Reply-To和原To/Cc，并排除自己的地址；不自动添加Bcc。发件人的详情保留自己的Bcc，收件人的详情不返回Bcc。删除进入30天回收站，可在网页恢复。相同requestId复用不同收件人、正文或附件会返回409，重试必须保持原请求内容。
 
@@ -123,21 +125,21 @@ URL 仅接受公网 HTTPS 域名与 443 端口，不接受 IP 字面量、内网
 curl 'https://mail.example.com/api/cli/emails/send' \
   -H 'Authorization: Bearer <YOUR_CLI_TOKEN>' \
   -H 'Content-Type: application/json' \
-  --data '{"to":"recipient@example.com","subject":"Hello","body":"Sent from CLI","accountId":1,"requestId":"cli-send-20260917-0001"}'
+  --data '{"to":"recipient@example.com","subject":"Hello","body":"File attached","requestId":"cli-send-20260917-0001","attachments":[{"filename":"hello.txt","content":"SGVsbG8K","contentType":"text/plain"}]}'
 ```
 
-回复 JSON 使用 `body` 与必填 `requestId`，服务器选择原邮件所属邮箱（不存在时回退到可用邮箱）、生成 `Re:` 主题并引用原文：
+回复须提供 `requestId`，可附带 `body` 和新附件。服务器使用原邮件所属邮箱，原邮箱已删除时采用上述默认发件规则，并生成 `Re:` 主题、引用原文。
 
 ```sh
 curl 'https://mail.example.com/api/cli/emails/1001/reply' \
   -H 'Authorization: Bearer <YOUR_CLI_TOKEN>' \
   -H 'Content-Type: application/json' \
-  --data '{"body":"Thanks!","requestId":"cli-reply-20260917-0001"}'
+  --data '{"body":"Thanks!","requestId":"cli-reply-20260917-0001","attachments":[{"filename":"reply.txt","content":"VGhhbmtzIQo=","contentType":"text/plain"}]}'
 ```
 
 发送和回复的 `data` 返回 `id`、`status`、`requestId`、`warning`。检查 `status` 与 `warning` 判断投递结果，不只看请求成功。
 
-每次新发送或回复生成新的 `requestId`；超时重试同一次操作必须复用原值，以避免重复投递。
+每次新发送或回复生成新的 `requestId`，由 16–128 个字母、数字、下划线或连字符组成。超时重试时复用原值和原请求内容，以避免重复投递。网页默认发件地址变更后，原样重试仍使用发送记录中的发件地址。
 
 status 是数字：0 收件、1 已发送、2 已送达、3 退信、4 投诉、5 延迟、6 保存中、7 未知收件人、8 失败。服务商接受请求不等于收件方已进主收件箱，继续检查 warning 与实际收件。
 

@@ -21,7 +21,8 @@ function normalizedBase64(value) {
 	const comma = value.startsWith('data:') ? value.indexOf(',') : -1;
 	if (value.startsWith('data:') && comma < 0) fail('Attachment data URL is invalid.');
 	const payload = (comma >= 0 ? value.slice(comma + 1) : value).replace(/\s+/g, '');
-	if (!payload || payload.length % 4 === 1 || !/^[A-Za-z0-9+/]*={0,2}$/.test(payload)) {
+	const remainder = payload.length % 4;
+	if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload) || remainder === 1 || (payload.endsWith('=') && remainder !== 0)) {
 		fail('Attachment content is not valid base64.');
 	}
 	return payload;
@@ -78,22 +79,7 @@ export function normalizeSendParams(params = {}) {
 
 	const rawAttachments = params.attachments ?? [];
 	if (!Array.isArray(rawAttachments)) fail('Attachments must be an array.');
-	const attachments = rawAttachments.map(attachment => ({
-		...attachment,
-		filename: String(attachment?.filename || '').trim(),
-		type: String(attachment?.type || attachment?.contentType || 'application/octet-stream').slice(0, 255),
-		content: typeof attachment?.content === 'string'
-			? normalizedBase64(attachment.content)
-			: attachment?.content,
-	}));
-	for (const attachment of attachments) {
-		if (!attachment || typeof attachment !== 'object') fail('Attachment is invalid.');
-		const filename = String(attachment.filename || '').trim();
-		if (!filename) fail('Attachment filename is required.');
-		if (filename.length > 255 || /[\r\n\0]/.test(filename)) fail('Attachment filename is invalid.');
-		if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(attachment.type)) fail('Attachment MIME type is invalid.');
-		if (!attachment.content) fail('Attachment content is required.');
-	}
+	const attachments = rawAttachments.map(normalizeAttachment);
 
 	const inlineImages = inlineImageDataUrls(content);
 	validateSizes([
@@ -126,6 +112,17 @@ export function normalizeSendParams(params = {}) {
 		requestId,
 		name: typeof params.name === 'string' ? params.name.trim().slice(0, 100) : '',
 	};
+}
+
+export function normalizeAttachment(attachment) {
+	const filename = String(attachment?.filename || '').trim();
+	const type = String(attachment?.type || attachment?.contentType || 'application/octet-stream').slice(0, 255);
+	const content = typeof attachment?.content === 'string' ? normalizedBase64(attachment.content) : attachment?.content;
+	if (!filename) fail('Attachment filename is required.');
+	if (filename.length > 255 || /[\r\n\0]/.test(filename)) fail('Attachment filename is invalid.');
+	if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(type)) fail('Attachment MIME type is invalid.');
+	if (!content) fail('Attachment content is required.');
+	return { ...attachment, filename, type, content };
 }
 
 export function validatePreparedAttachments(attachments = [], ownedMetadata = []) {
