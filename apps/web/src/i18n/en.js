@@ -507,7 +507,7 @@ const en = {
     unmatchedTitle: 'Unmatched mail quarantine',
     unmatchedDesc: 'Review and clear inbound mail addressed to mailboxes on domains that are not managed (user_id=0 / account_id=0)',
     unmatchedListTitle: 'Unmatched messages',
-    unmatchedListDesc: '{total} quarantined messages; anything older than 30 days is cleared automatically',
+    unmatchedListDesc: '{total} messages · Quarantined mail is permanently deleted after 30 days.',
     unmatchedNotice: 'The quarantine only collects mail that matches no managed account. To stop collecting, set the policy to “drop silently” or “reject at SMTP” in System settings.',
     targetDeliveryAddress: 'Delivery address',
     receivedAt: 'Received',

@@ -286,15 +286,15 @@ export function starList(emailId, size, keyword, offset, accountId, view) {
 
 // Unmatched APIs
 export function unmatchedList(page, size) {
-    return http.get('/unmatched/list', { params: { page, size } });
+    return http.get('/unmatched/list', { params: { page, size }, noMsg: true });
 }
 
 export function unmatchedDetail(emailId) {
-    return http.get('/unmatched/detail', { params: { emailId } });
+    return http.get('/unmatched/detail', { params: { emailId }, noMsg: true });
 }
 
 export function unmatchedDelete(emailId) {
-    return http.delete('/unmatched/delete', { params: { emailId } });
+    return http.delete('/unmatched/delete', { params: { emailId }, noMsg: true });
 }
 
 export function unmatchedGetPolicy() {

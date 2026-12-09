@@ -165,6 +165,32 @@ describe.sequential('suspended domain runtime admission', () => {
 			.bind(MEMBER).first()).toEqual({ subject: 'resumed incoming' });
 	});
 
+	it('opens quarantined plain text mail and reads attachment metadata using the deployed schema', async () => {
+		const row = await env.db.prepare("INSERT INTO email(user_id,account_id,to_email,text) VALUES (0,0,'unknown@retire.test','plain body') RETURNING email_id AS id").first();
+		await env.db.prepare("INSERT INTO attachments(user_id,account_id,email_id,key,filename,size) VALUES (0,0,?,'test/key','sample.txt',12)").bind(row.id).run();
+		const result = await api('/unmatched/detail?emailId=' + row.id, { cookie: adminCookie });
+		expect(result.status).toBe(200);
+		expect((await result.json()).data).toMatchObject({
+			text: 'plain body', attachments: [{ attachmentId: expect.any(Number), name: 'sample.txt', size: 12 }],
+		});
+	});
+
+	it.each(['reject', 'drop', 'quarantine'])('honors the %s policy for external mail with the legacy flag closed', async policy => {
+		await env.db.prepare('UPDATE setting SET no_recipient=1').run();
+		await env.db.prepare('UPDATE user SET unmatched_policy=? WHERE user_id=?').bind(policy, admin.userId).run();
+		const address = 'unknown@retire.test';
+		const subject = 'unknown recipient policy ' + policy;
+		const message = await incoming(address, subject);
+		if (policy === 'reject') {
+			expect(message.setReject).toHaveBeenCalledWith('Recipient not found');
+		} else {
+			expect(message.setReject).not.toHaveBeenCalled();
+		}
+		const saved = await env.db.prepare('SELECT user_id, account_id FROM email WHERE to_email=? AND subject=? AND is_del=0')
+			.bind(address, subject).first();
+		expect(saved).toEqual(policy === 'quarantine' ? { user_id: 0, account_id: 0 } : null);
+	});
+
 	it('rechecks inbound admission after MIME and recipient processing before starting persistence', async () => {
 		const lookup = accountService.selectByEmail;
 		vi.spyOn(accountService, 'selectByEmail').mockImplementation(async (c, address) => {

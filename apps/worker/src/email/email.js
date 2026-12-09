@@ -28,7 +28,6 @@ export async function email(message, env, ctx) {
 		const {
 			receive,
 			r2Domain,
-			noRecipient,
 			blackSubject,
 			blackContent,
 			blackFrom
@@ -77,7 +76,7 @@ export async function email(message, env, ctx) {
 			if (policy === 'drop') {
 				return;
 			}
-			if (policy === 'reject' || noRecipient === settingConst.noRecipient.CLOSE) {
+			if (policy !== 'quarantine') {
 				message.setReject('Recipient not found');
 				return;
 			}

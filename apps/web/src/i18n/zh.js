@@ -657,7 +657,7 @@ const zh = {
     unmatchedTitle: '未归属邮件隔离区',
     unmatchedDesc: '审阅与清理发往未创设受管域名邮箱的入站邮件（user_id=0 / account_id=0）',
     unmatchedListTitle: '未匹配来信清单',
-    unmatchedListDesc: '共 {total} 封隔离邮件，超过 30 天将由系统定时无损清理',
+    unmatchedListDesc: '共 {total} 封 · 隔离邮件保留 30 天，到期后自动永久删除',
     unmatchedNotice: '隔离区仅用于安全收集未匹配受管账号的来信。如需关闭收集，请在「系统设置」中切换策略为“静默丢弃”或“SMTP 拒收”。',
     targetDeliveryAddress: '目标投递地址',
     receivedAt: '接收时间',
