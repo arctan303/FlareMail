@@ -26,7 +26,7 @@ npx --yes pnpm@10.34.5 --filter worker exec wrangler d1 export db --config ../..
 
 ## 将稳定版本更新到自己的仓库
 
-需要 Git、Node.js ≥ 22.12（推荐 24）。以下示例为 **v1.1.1 → v1.1.2**，先在 [Releases](https://github.com/arctan303/FlareMail/releases) 确认目标版本已正式发布。旧版本标签必须对应你当前安装时使用的上游源码；如果不是 v1.1.1，替换下方所有旧标签和补丁文件名。不清楚来源版本时先核实部署记录，不要猜测或强制套用。`dev` 不用于生产更新。
+需要 Git、Node.js ≥ 22.12（推荐 24）。以下示例为 **v1.1.2 → v1.1.3**，先在 [Releases](https://github.com/arctan303/FlareMail/releases) 确认目标版本已正式发布。旧版本标签必须对应你当前安装时使用的上游源码；如果不是 v1.1.2，替换下方所有旧标签和补丁文件名。不清楚来源版本时先核实部署记录，不要猜测或强制套用。`dev` 不用于生产更新。
 
 ### 1. 在新目录克隆自己的仓库
 
@@ -38,7 +38,7 @@ cd FlareMail-update
 git switch main
 git pull --ff-only origin main
 git status --short
-git switch -c update/flaremail-1.1.2
+git switch -c update/flaremail-1.1.3
 git remote add flaremail-upstream https://github.com/arctan303/FlareMail.git
 ~~~
 
@@ -49,9 +49,9 @@ git status --short 应无输出。origin 始终指向你自己的仓库；单独
 获取明确的发布标签，放到独立的远程引用，避免与自己仓库的同名标签混淆：
 
 ~~~sh
-git fetch --no-tags flaremail-upstream refs/tags/v1.1.1:refs/remotes/flaremail-upstream/releases/v1.1.1 refs/tags/v1.1.2:refs/remotes/flaremail-upstream/releases/v1.1.2
-git diff --binary --full-index --output=../flaremail-v1.1.1-to-v1.1.2.patch flaremail-upstream/releases/v1.1.1 flaremail-upstream/releases/v1.1.2 -- . ":(exclude)wrangler.jsonc" ":(exclude)apps/worker/wrangler.toml"
-git apply --3way --index ../flaremail-v1.1.1-to-v1.1.2.patch
+git fetch --no-tags flaremail-upstream refs/tags/v1.1.2:refs/remotes/flaremail-upstream/releases/v1.1.2 refs/tags/v1.1.3:refs/remotes/flaremail-upstream/releases/v1.1.3
+git diff --binary --full-index --output=../flaremail-v1.1.2-to-v1.1.3.patch flaremail-upstream/releases/v1.1.2 flaremail-upstream/releases/v1.1.3 -- . ":(exclude)wrangler.jsonc" ":(exclude)apps/worker/wrangler.toml"
+git apply --3way --index ../flaremail-v1.1.2-to-v1.1.3.patch
 git diff --cached --stat
 git diff --cached --check
 ~~~
@@ -62,7 +62,7 @@ git diff --cached --check
 
 ### 3. 合并配置要求并本地验证
 
-补丁保留了旧配置，因此需要**手动合并目标版本新增的配置要求**，不能只更新代码。v1.1.2 应保留原来的每日 Cron，并加入每分钟任务；根 JSONC 配置的默认示例如下，如果每日时间已定制，保留自己的值：
+补丁保留了旧配置，因此需要**手动合并目标版本新增的配置要求**，不能只更新代码。自 v1.1.2 起应保留原来的每日 Cron，并加入每分钟任务；根 JSONC 配置的默认示例如下，如果每日时间已定制，保留自己的值：
 
 ~~~json
 "triggers": { "crons": ["0 16 * * *", "* * * * *"] }
@@ -95,10 +95,10 @@ git status --short
 ### 4. 推送生产分支，等待原 Worker 自动部署
 
 ~~~sh
-git commit -m "Update FlareMail to v1.1.2"
+git commit -m "Update FlareMail to v1.1.3"
 git switch main
 git pull --ff-only origin main
-git merge --ff-only update/flaremail-1.1.2
+git merge --ff-only update/flaremail-1.1.3
 git push origin main
 ~~~
 
@@ -111,8 +111,8 @@ git push origin main
 如果从维护者仓库直接 clone，未连接 Git 自动部署，且实例配置一直保存在被忽略的 apps/worker/wrangler.toml，可在原本地目录更新固定版本。先备份并确认 git status --short 无输出、git remote get-url origin 为 `https://github.com/arctan303/FlareMail.git`，再执行：
 
 ~~~sh
-git fetch --no-tags origin refs/tags/v1.1.2:refs/remotes/origin/releases/v1.1.2
-git switch --detach origin/releases/v1.1.2
+git fetch --no-tags origin refs/tags/v1.1.3:refs/remotes/origin/releases/v1.1.3
+git switch --detach origin/releases/v1.1.3
 npx --yes pnpm@10.34.5 install --frozen-lockfile
 npx --yes pnpm@10.34.5 test
 npx --yes pnpm@10.34.5 test:deploy
@@ -123,7 +123,9 @@ npx --yes pnpm@10.34.5 build
 
 ## 部署后的数据库升级
 
-登录管理员账号，在「系统设置 → 系统维护」检查版本与待应用补丁，按提示升级。当前 Schema 为 **329**。兼容补丁允许正常登录；Google 更换绑定的会话撤销保护需要326，邮件Webhook需要327，域名启停与整域迁移需要328；回收站30天保留、Cc/Bcc幂等与投递回传需要329。如果未来重大结构升级阻止登录，才使用登录页维护入口与SETUP_SECRET。安装Secret不是忘记密码的重置工具。
+登录管理员账号，在「系统设置 → 系统维护」检查版本与待应用补丁，按提示升级。当前 Schema 为 **330**。兼容补丁允许正常登录；Google 更换绑定的会话撤销保护需要326，邮件Webhook需要327，域名启停与整域迁移需要328；回收站30天保留、Cc/Bcc幂等与投递回传需要329；多 CLI Token 与权限范围需要330；升级前仍可使用原有单个 Token，邮箱概览与 MCP 也可用该 Token 访问。如果未来重大结构升级阻止登录，才使用登录页维护入口与SETUP_SECRET。安装Secret不是忘记密码的重置工具。
+
+330 增量创建 CLI Token 表，并把每个用户原有的单个 CLI Token 迁移为名为「默认」、拥有全部四项权限的 Token，原 Token 值继续有效；升级前旧单 Token 仍可使用原有接口、邮箱概览与 MCP。应用 330 会清空旧的 user.cli_token 字段，此后回退到 v1.1.2 会使原 CLI Token 失效，需恢复新版或重新创建。升级前先备份数据库。
 
 329增量添加删除时间与删除代次、发送指纹和投递事件；旧已删邮件从升级时起保留30天，不按邮件创建日期直接清理。保留每日及每分钟Cron，过期邮件和通知均分批处理。原有完整328仍能使用基础登录、阅读和To发信，新依赖操作会提示升级。
 

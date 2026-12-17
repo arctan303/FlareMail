@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+## v1.1.3 — 2026-12-17
+
+本节覆盖 v1.1.2 之后的公开文档声明、邮件发送与常用附件改进、CLI 多 Token/权限范围与 MCP 接入。
+
+Changes since v1.1.2 cover public documentation content signals, mail sending and saved attachments, CLI token scopes and MCP access.
+
+### 新增与改进 / Added and improved
+
+- CLI Token 支持创建多个独立 Token（最多 10 个），每个可设置名称、权限范围（`mail:read`、`mail:send`、`mail:modify`、`webhook:manage`）和可选过期时间；网页可按 Token 单独吊销并查看最近使用时间。修改密码、解绑 Google、封禁或删除账号、主邮箱迁移、域名改名等身份变更会撤销该用户全部 CLI Token。
+- CLI supports up to 10 independent named tokens with scopes (mail:read, mail:send, mail:modify, webhook:manage) and optional expiry. Revoke each token separately in the Web UI and see its last use. Identity changes (password change, Google unlink, account ban or deletion, primary-address migration, domain rename) revoke all CLI tokens for that user.
+- 新增 `GET /api/cli/overview`，一次返回发信额度、有效默认发件与各邮箱的启用状态和未读数；邮件列表与详情补充 `accountId`、`mailbox` 归属，列表支持 `hasAtt` 筛选，标记已读接口可传 `unread:true` 标记未读。
+- Added GET /api/cli/overview with send quota, effective default sender and per-mailbox status and unread counts. Email list and detail include accountId and mailbox ownership, the list supports hasAtt filtering, and the read endpoint accepts unread:true to mark a message unread.
+- 新增无状态 MCP 接入 `POST /api/mcp`（Streamable HTTP 的 JSON-RPC 2.0 薄适配层），提供 `mailbox_overview`、`list_emails`、`read_email`、`mark_email_read`、`send_email`、`reply_email` 六个工具，复用 CLI Token 权限范围与频控。
+- Added a stateless MCP endpoint at POST /api/mcp (a thin Streamable HTTP JSON-RPC 2.0 adapter) with six tools — mailbox_overview, list_emails, read_email, mark_email_read, send_email, reply_email — reusing CLI token scopes and rate limits.
+- CLI 发信与回复支持附件（Base64；每封最多 10 个、单件最多 10 MiB、合计最多 20 MiB）；省略 `accountId` 时使用网页个人设置中的默认发件地址，未设置或不可用时回退到可用的主邮箱或其他邮箱。
+- CLI send and reply accept attachments (Base64; up to 10 per message, 10 MiB each, 20 MiB total). When accountId is omitted, the Web default sender is used, falling back to the primary or another available mailbox when unset or unusable.
+- 写信支持「常用附件」：可将文件保存为账号下的私有复用附件，写信时按引用添加到邮件，同一账号下的各个发件地址共用列表；移除常用条目不影响已发出邮件中的附件。需要 R2 绑定与数据库补丁 329。写信顶栏可将当前发件地址设为默认。
+- Compose adds saved attachments: store reusable private files under your account and add them to a message by reference; all sender addresses in the account share the list, and removing a library entry does not affect attachments in sent mail. Requires an R2 binding and database patch 329. The compose header can set the current sender as default.
+- 公开文档的 robots.txt 声明 Content-Signal（search=yes、ai-input=yes、ai-train=no）。
+- Public docs robots.txt declares Content-Signal (search=yes, ai-input=yes, ai-train=no).
+
+### 修复 / Fixes
+
+- 修复附件下载路径中转义字符的解码、Base64 内容的校验边界，以及非安全扩展名写入附件 key 的问题。
+- Fixed decoding of escaped characters in attachment download paths, Base64 validation edge cases, and attachment keys generated from unsafe file extensions.
+
+### 升级与限制 / Upgrade and limitations
+
+- 已有实例先备份，更新原仓库并保留现有 Worker、D1/KV/R2、私有配置和 Secret；不要再次点部署按钮创建替代实例。部署后由管理员在「系统设置 → 系统维护」应用数据库补丁至 **330**；从更早版本升级会依次应用 328、329、330。多 Token 与权限范围需要 330；升级前仍可使用原有单个 Token，邮箱概览与 MCP 也可用该 Token 访问。升级时原有单个 CLI Token 自动迁移为名为「默认」、拥有全部四项权限的 Token，原 Token 值继续有效，无需修改已有脚本。
+- Back up existing instances, update their original repository, and preserve the Worker, D1/KV/R2, private configuration and secrets. Do not use the deploy button again to create a replacement. After deployment, an administrator must apply database patches through **330** under System settings → Maintenance; upgrading from older versions applies 328, 329 and 330 in order. Multiple scoped tokens require 330; before upgrading, the existing single token still works with existing endpoints as well as mailbox overview and MCP. On upgrade, the existing single CLI token migrates to a "Default" token with all four scopes and keeps its value, so existing scripts keep working.
+- 330 会清空旧的 `user.cli_token` 字段。应用 330 后回退到 v1.1.2，旧代码无法读取新表，原 CLI Token 会失效，需恢复新版后继续使用或重新创建；未应用 330 时旧版单 Token 仍可使用原有接口以及邮箱概览与 MCP，多 Token 相关设置会提示升级。本次不新增 Wrangler 配置项，保留 v1.1.2 起的每日与每分钟 Cron；数据库补丁不会随代码部署自动执行。
+- Patch 330 clears the legacy user.cli_token column. Rolling back to v1.1.2 after applying 330 makes old code unable to read the new table, so existing CLI tokens stop working until the new version is restored or tokens are recreated. Before 330 is applied, the legacy single token keeps working with existing endpoints, mailbox overview and MCP, while multi-token settings prompt for an upgrade. This release adds no Wrangler configuration requirements; retain the daily and minute Cron schedules introduced in v1.1.2. Deploying code does not automatically apply database patches.
+- 应用 330 前先导出数据库备份。完整实例备份与恢复工具不包含浏览器草稿，Worker Secret 与 SETUP_SECRET 也不包含在备份内，另行保管。
+- Export a database backup before applying 330. The complete instance backup and recovery tools do not include browser drafts, Worker secrets or SETUP_SECRET; protect those separately.
+
 ## v1.1.2 — 2026-10-20
 
 本节覆盖 v1.1.1 之后的域名管理、邮件生命周期、备份工具及文档界面改进。

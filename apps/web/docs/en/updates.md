@@ -26,7 +26,7 @@ For a CLI instance, replace the --config path with wrangler.toml; use your own p
 
 ## Update the stable version in your repository
 
-You need Git and Node.js ≥ 22.12 (24 recommended). The example below updates **v1.1.1 → v1.1.2**. First confirm that the target is officially published in [Releases](https://github.com/arctan303/FlareMail/releases). The old tag must match the upstream source originally used for your installation. For another starting version, replace every old tag and the patch filename below. If the source version is unknown, check deployment history before proceeding; do not guess or force a patch. Do not use `dev` for production updates.
+You need Git and Node.js ≥ 22.12 (24 recommended). The example below updates **v1.1.2 → v1.1.3**. First confirm that the target is officially published in [Releases](https://github.com/arctan303/FlareMail/releases). The old tag must match the upstream source originally used for your installation. For another starting version, replace every old tag and the patch filename below. If the source version is unknown, check deployment history before proceeding; do not guess or force a patch. Do not use `dev` for production updates.
 
 ### 1. Clone your own repository into a new directory
 
@@ -38,7 +38,7 @@ cd FlareMail-update
 git switch main
 git pull --ff-only origin main
 git status --short
-git switch -c update/flaremail-1.1.2
+git switch -c update/flaremail-1.1.3
 git remote add flaremail-upstream https://github.com/arctan303/FlareMail.git
 ~~~
 
@@ -49,9 +49,9 @@ git status --short should be empty. origin continues to point at your repository
 Fetch explicit release tags into separate remote references to avoid confusing them with tags in your repository:
 
 ~~~sh
-git fetch --no-tags flaremail-upstream refs/tags/v1.1.1:refs/remotes/flaremail-upstream/releases/v1.1.1 refs/tags/v1.1.2:refs/remotes/flaremail-upstream/releases/v1.1.2
-git diff --binary --full-index --output=../flaremail-v1.1.1-to-v1.1.2.patch flaremail-upstream/releases/v1.1.1 flaremail-upstream/releases/v1.1.2 -- . ":(exclude)wrangler.jsonc" ":(exclude)apps/worker/wrangler.toml"
-git apply --3way --index ../flaremail-v1.1.1-to-v1.1.2.patch
+git fetch --no-tags flaremail-upstream refs/tags/v1.1.2:refs/remotes/flaremail-upstream/releases/v1.1.2 refs/tags/v1.1.3:refs/remotes/flaremail-upstream/releases/v1.1.3
+git diff --binary --full-index --output=../flaremail-v1.1.2-to-v1.1.3.patch flaremail-upstream/releases/v1.1.2 flaremail-upstream/releases/v1.1.3 -- . ":(exclude)wrangler.jsonc" ":(exclude)apps/worker/wrangler.toml"
+git apply --3way --index ../flaremail-v1.1.2-to-v1.1.3.patch
 git diff --cached --stat
 git diff --cached --check
 ~~~
@@ -62,7 +62,7 @@ Run commands one at a time and stop on any error before committing or pushing. A
 
 ### 3. Merge configuration requirements and verify locally
 
-The patch preserves your old configuration, so **manually merge new configuration requirements from the target release** as well. For v1.1.2 retain the original daily Cron and add a minute schedule. The root JSONC configuration's default example is below; keep your existing daily value if customized:
+The patch preserves your old configuration, so **manually merge new configuration requirements from the target release** as well. Since v1.1.2, retain the original daily Cron and add a minute schedule. The root JSONC configuration's default example is below; keep your existing daily value if customized:
 
 ~~~json
 "triggers": { "crons": ["0 16 * * *", "* * * * *"] }
@@ -95,10 +95,10 @@ These commands test and build without deploying. git diff --name-only --diff-fil
 ### 4. Push the production branch and wait for the original Worker
 
 ~~~sh
-git commit -m "Update FlareMail to v1.1.2"
+git commit -m "Update FlareMail to v1.1.3"
 git switch main
 git pull --ff-only origin main
-git merge --ff-only update/flaremail-1.1.2
+git merge --ff-only update/flaremail-1.1.3
 git push origin main
 ~~~
 
@@ -111,8 +111,8 @@ Check the original Worker's build logs for success and confirm the deployed comm
 If you cloned directly from the maintainer, have no Git-based automatic deployment, and keep instance configuration in the ignored apps/worker/wrangler.toml, update the pinned release in your existing local directory. Back up first, confirm git status --short is empty and git remote get-url origin is `https://github.com/arctan303/FlareMail.git`, then run:
 
 ~~~sh
-git fetch --no-tags origin refs/tags/v1.1.2:refs/remotes/origin/releases/v1.1.2
-git switch --detach origin/releases/v1.1.2
+git fetch --no-tags origin refs/tags/v1.1.3:refs/remotes/origin/releases/v1.1.3
+git switch --detach origin/releases/v1.1.3
 npx --yes pnpm@10.34.5 install --frozen-lockfile
 npx --yes pnpm@10.34.5 test
 npx --yes pnpm@10.34.5 test:deploy
@@ -123,7 +123,9 @@ Preserve customized application code and use the patch procedure above to integr
 
 ## Upgrade the database after deployment
 
-Sign in as an administrator and check pending patches under System settings → Maintenance. The current schema is **329**. Google link replacement requires 326, incoming webhooks 327, domain lifecycle 328, and Trash retention, recipient fingerprints and delivery callbacks 329. Compatible patches allow normal sign-in. If a future incompatible upgrade prevents it, use the login maintenance entry with SETUP_SECRET. This secret is not a forgotten-password reset tool.
+Sign in as an administrator and check pending patches under System settings → Maintenance. The current schema is **330**. Google link replacement requires 326, incoming webhooks 327, domain lifecycle 328, Trash retention, recipient fingerprints and delivery callbacks 329, and multiple scoped CLI tokens 330. Before 330, the legacy single token still works with existing endpoints as well as mailbox overview and MCP. Compatible patches allow normal sign-in. If a future incompatible upgrade prevents it, use the login maintenance entry with SETUP_SECRET. This secret is not a forgotten-password reset tool.
+
+Patch 330 creates the CLI token table and migrates each user's existing single CLI token to a "Default" token with all four scopes, keeping its value valid. Before the upgrade, the legacy single token keeps working with existing endpoints, mailbox overview and MCP. Applying 330 clears the legacy user.cli_token column, so rolling back to v1.1.2 afterwards invalidates existing CLI tokens until the new version is restored or tokens are recreated. Back up the database first.
 
 Patch 329 adds deletion timestamps and generations, send fingerprints and delivery events. Existing deleted messages receive a fresh 30-day grace period at upgrade rather than being expired by their creation dates. Retain both daily and minute Cron schedules for bounded cleanup. An intact 328 installation keeps basic sign-in, reading and To-only sending; new dependent operations require the patch.
 
