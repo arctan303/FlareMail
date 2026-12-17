@@ -1,393 +1,163 @@
 <template>
   <el-scrollbar class="page-scroll">
-    <div class="unmatched-page" v-loading="loading">
-      <!-- 页面头部 -->
-      <div class="page-header">
-        <div class="header-left">
-          <h2 class="page-title arc-serif-title">{{ $t('unmatchedTitle') }}</h2>
-          <p class="page-desc">{{ $t('unmatchedDesc') }}</p>
+    <main class="quarantine-page" v-loading="loading">
+      <header class="page-header">
+        <div>
+          <h2 class="arc-serif-title">{{ t('unmatchedTitle') }}</h2>
+          <p>{{ t('unmatchedListDesc', { total }) }}</p>
         </div>
-        <div class="header-actions">
-          <el-button type="primary" plain class="arc-btn" :loading="loading" @click="loadList">
-            <Icon icon="solar:restart-linear" width="16" height="16" style="margin-right: 6px;" />
-            {{ $t('refreshList') }}
+        <el-button :loading="loading" @click="loadList">
+          <Icon icon="solar:restart-linear" aria-hidden="true" />
+          {{ t('refreshList') }}
+        </el-button>
+      </header>
+
+      <ul v-if="messages.length" class="message-list">
+        <li v-for="row in messages" :key="row.emailId" class="message-row">
+          <div class="message-summary">
+            <strong>{{ row.subject || t('noSubjectParens') }}</strong>
+            <span>{{ t('senderLabel') }} {{ row.name ? row.name + ' <' + row.sendEmail + '>' : row.sendEmail }}</span>
+            <span>{{ t('recipientLabel') }} {{ row.toEmail }}</span>
+          </div>
+          <time>{{ row.createTime }}</time>
+          <el-button class="view-button" :loading="opening === row.emailId" :disabled="opening !== null && opening !== row.emailId" @click="viewDetail(row)">
+            {{ t('viewContent') }}
           </el-button>
-        </div>
-      </div>
+        </li>
+      </ul>
+      <el-empty v-else-if="!loading" :description="t('noData')" />
+      <el-pagination v-if="total > pageSize" class="pagination" v-model:current-page="page"
+        :page-size="pageSize" :total="total" :pager-count="5" layout="prev, pager, next" @current-change="loadList" />
 
-      <!-- 主卡片 -->
-      <div class="setting-card arc-card">
-        <div class="card-header">
-          <div class="header-left-group">
-            <div class="header-icon">
-              <Icon icon="solar:shield-check-linear" width="20" height="20" />
-            </div>
-            <div>
-              <h3 class="card-title arc-serif-title">{{ $t('unmatchedListTitle') }}</h3>
-              <p class="card-desc"><i18n-t keypath="unmatchedListDesc" scope="global"><template #total>{{ total }}</template></i18n-t></p>
-            </div>
+      <el-dialog v-model="detailVisible" :title="detail?.subject || t('noSubjectParens')" width="min(680px, calc(100% - 24px))"
+        append-to-body align-center class="quarantine-dialog">
+        <template v-if="detail">
+          <dl class="detail-meta">
+            <dt>{{ t('senderLabel') }}</dt><dd>{{ detail.name ? detail.name + ' <' + detail.sendEmail + '>' : detail.sendEmail }}</dd>
+            <dt>{{ t('recipientLabel') }}</dt><dd>{{ detail.toEmail }}</dd>
+            <dt>{{ t('receivedAtLabel') }}</dt><dd>{{ detail.createTime }}</dd>
+          </dl>
+          <section class="mail-body">
+            <ShadowHtml v-if="detail.content" :key="detail.emailId" :html="detail.content" />
+            <pre v-else>{{ detail.text }}</pre>
+          </section>
+          <div v-if="detail.attachments?.length" class="attachments">
+            <strong>{{ t('mailAttachments') }}</strong>
+            <ul><li v-for="item in detail.attachments" :key="item.attachmentId">{{ item.name || '#' + item.attachmentId }}</li></ul>
           </div>
-        </div>
-
-        <div class="card-body">
-          <div class="notice-banner warning">
-            <Icon icon="solar:danger-triangle-linear" width="16" height="16" class="notice-icon" />
-            <span>{{ $t('unmatchedNotice') }}</span>
+        </template>
+        <template #footer>
+          <div class="detail-actions">
+            <el-button text type="danger" :disabled="deleting" @click="confirmDelete">{{ t('deletePermanently') }}</el-button>
+            <el-button @click="detailVisible = false">{{ t('close') }}</el-button>
           </div>
-
-          <div class="table-wrapper">
-            <el-table :data="tableData" class="unmatched-table" style="width: 100%">
-              <el-table-column prop="emailId" label="ID" width="75" />
-              <el-table-column prop="sendEmail" ":label="$t('sender')" min-width="190">
-                <template #default="{ row }">
-                  <div class="sender-cell">
-                    <span class="sender-name font-semibold" v-if="row.name">{{ row.name }}</span>
-                    <span class="sender-email">&lt;{{ row.sendEmail }}&gt;</span>
-                  </div>
-                </template>
-              </el-table-column>
-              <el-table-column prop="toEmail" ":label="$t('targetDeliveryAddress')" min-width="160">
-                <template #default="{ row }">
-                  <el-tag size="small" disable-transitions class="to-tag">{{ row.toEmail }}</el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column prop="subject" ":label="$t('subject')" min-width="200" show-overflow-tooltip>
-                <template #default="{ row }">
-                  <span class="subject-cell">{{ row.subject || $t('noSubjectParens') }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column prop="createTime" ":label="$t('receivedAt')" width="165" />
-              <el-table-column ":label="$t('action')" width="140" fixed="right">
-                <template #default="{ row }">
-                  <el-button type="primary" link size="small" @click="viewDetail(row)">{{ $t('viewContent') }}</el-button>
-                  <el-button type="danger" link size="small" @click="handleDelete(row)">{{ $t('deletePermanently') }}</el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
-
-          <div class="pagination-bar" v-if="total > 0">
-            <el-pagination
-                v-model:current-page="page"
-                v-model:page-size="size"
-                :total="total"
-                background
-                layout="total, prev, pager, next"
-                @current-change="loadList"
-            />
-          </div>
-        </div>
-      </div>
-
-      <!-- 详情弹窗 -->
-      <el-dialog v-model="detailVisible" ":title="$t('unmatchedDetailTitle')" width="680px" class="arc-card">
-        <div v-if="currentDetail" class="detail-box">
-          <div class="detail-meta-grid">
-            <div class="meta-item">
-              <span class="meta-label">{{ $t('subjectLabel') }}</span>
-              <span class="meta-value font-semibold">{{ currentDetail.subject || $t('noSubjectParens') }}</span>
-            </div>
-            <div class="meta-item">
-              <span class="meta-label">{{ $t('senderLabel') }}</span>
-              <span class="meta-value">{{ currentDetail.name ? `${currentDetail.name} <${currentDetail.sendEmail}>` : currentDetail.sendEmail }}</span>
-            </div>
-            <div class="meta-item">
-              <span class="meta-label">{{ $t('recipientLabel') }}</span>
-              <span class="meta-value">{{ currentDetail.toEmail }}</span>
-            </div>
-            <div class="meta-item">
-              <span class="meta-label">{{ $t('receivedAtLabel') }}</span>
-              <span class="meta-value">{{ currentDetail.createTime }}</span>
-            </div>
-          </div>
-          <el-divider style="margin: 14px 0;" />
-          <div class="mail-content-container">
-            <shadow-html v-if="currentDetail.content" :key="currentDetail.emailId" :html="currentDetail.content" />
-            <pre v-else class="mail-plain-text">{{ currentDetail.text }}</pre>
-          </div>
-        </div>
+        </template>
       </el-dialog>
-    </div>
+    </main>
   </el-scrollbar>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
-import { Icon } from '@iconify/vue';
-import ShadowHtml from '@/components/shadow-html/index.vue';
-import { unmatchedList, unmatchedDetail, unmatchedDelete } from '@/request/unmatched.js';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { Icon } from '@iconify/vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import ShadowHtml from '@/components/shadow-html/index.vue'
+import { unmatchedList, unmatchedDetail, unmatchedDelete } from '@/request/unmatched.js'
 
-const loading = ref(false);
-const tableData = ref([]);
-const total = ref(0);
-const page = ref(1);
-const size = ref(15);
-const detailVisible = ref(false);
-const currentDetail = ref(null);
-
-onMounted(loadList);
+const { t } = useI18n()
+const messages = ref([])
+const page = ref(1)
+const pageSize = 15
+const total = ref(0)
+const loading = ref(false)
+const opening = ref(null)
+const detail = ref(null)
+const detailVisible = ref(false)
+const deleting = ref(false)
+let latestRequest = 0
 
 async function loadList() {
-  loading.value = true;
+  const request = ++latestRequest
+  loading.value = true
   try {
-    const res = await unmatchedList(page.value, size.value);
-    tableData.value = res.list || [];
-    total.value = res.total || 0;
-  } catch (e) {
-    ElMessage({ message: e.message || t('unmatchedLoadFailedMsg'), type: 'error', plain: true });
+    const result = await unmatchedList(page.value, pageSize)
+    if (request !== latestRequest) return
+    messages.value = result.list
+    total.value = result.total
+  } catch (error) {
+    if (request === latestRequest) ElMessage.error(error.message || t('unmatchedLoadFailedMsg'))
   } finally {
-    loading.value = false;
+    if (request === latestRequest) loading.value = false
   }
 }
 
 async function viewDetail(row) {
+  if (opening.value !== null) return
+  opening.value = row.emailId
   try {
-    const res = await unmatchedDetail(row.emailId);
-    currentDetail.value = res;
-    detailVisible.value = true;
-  } catch (e) {
-    ElMessage({ message: e.message || t('detailLoadFailedMsg'), type: 'error', plain: true });
+    detail.value = await unmatchedDetail(row.emailId)
+    detailVisible.value = true
+  } catch (error) {
+    ElMessage.error(error.message || t('detailLoadFailedMsg'))
+  } finally {
+    opening.value = null
   }
 }
 
-function handleDelete(row) {
-  ElMessageBox.confirm(t('unmatchedDeleteConfirm'), t('deleteConfirmTitle'), {
-    confirmButtonText: t('confirmDelete'),
-    cancelButtonText: t('cancel'),
-    type: 'warning'
-  }).then(async () => {
-    try {
-      await unmatchedDelete(row.emailId);
-      ElMessage({ message: t('unmatchedDeletedMsg'), type: 'success', plain: true });
-      await loadList();
-    } catch (e) {
-      ElMessage({ message: e.message || t('deleteFailedMsg'), type: 'error', plain: true });
-    }
-  });
+async function confirmDelete() {
+  const id = detail.value?.emailId
+  if (!id || deleting.value) return
+  try {
+    await ElMessageBox.confirm(t('unmatchedDeleteConfirm'), t('deleteConfirmTitle'), {
+      confirmButtonText: t('confirmDelete'), cancelButtonText: t('cancel'), type: 'warning'
+    })
+  } catch { return }
+  deleting.value = true
+  try {
+    await unmatchedDelete(id)
+    detailVisible.value = false
+    ElMessage.success(t('unmatchedDeletedMsg'))
+    if (messages.value.length === 1 && page.value > 1) page.value--
+    await loadList()
+  } catch (error) {
+    ElMessage.error(error.message || t('deleteFailedMsg'))
+  } finally {
+    deleting.value = false
+  }
 }
+
+onMounted(loadList)
 </script>
 
-<style scoped lang="scss">
-.page-scroll {
-  height: 100%;
-  width: 100%;
-  background: var(--bg);
-}
-
-.unmatched-page {
-  padding: 32px 40px 80px;
-  max-width: 960px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-
-  @media (max-width: 767px) {
-    padding: 16px 16px 60px;
-    gap: 16px;
-  }
-}
-
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 4px 10px;
-
-  .header-left {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-
-    .page-title {
-      font-size: 22px;
-      font-weight: 700;
-      color: var(--text-strong);
-      margin: 0;
-      letter-spacing: -0.02em;
-    }
-
-    .page-desc {
-      font-size: 13.5px;
-      color: var(--muted);
-      margin: 0;
-    }
-  }
-
-  @media (max-width: 640px) {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-
-    .header-actions {
-      width: 100%;
-      button {
-        width: 100%;
-      }
-    }
-  }
-}
-
-.setting-card {
-  padding: 24px 28px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-
-  .card-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-bottom: 16px;
-    border-bottom: 1px solid var(--line);
-
-    .header-left-group {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-
-      .header-icon {
-        width: 36px;
-        height: 36px;
-        border-radius: 9px;
-        background: color-mix(in srgb, var(--accent) 12%, transparent);
-        color: var(--accent);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-
-      .card-title {
-        font-size: 16.5px;
-        font-weight: 600;
-        color: var(--text-strong);
-        margin: 0 0 2px 0;
-      }
-
-      .card-desc {
-        font-size: 12.5px;
-        color: var(--muted);
-        margin: 0;
-      }
-    }
-  }
-
-  .card-body {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-    padding-top: 18px;
-  }
-}
-
-.notice-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 16px;
-  border-radius: 8px;
-  font-size: 13px;
-  line-height: 1.5;
-
-  &.warning {
-    background: color-mix(in srgb, #f59e0b 12%, transparent);
-    border: 1px solid color-mix(in srgb, #f59e0b 30%, transparent);
-    color: #d97706;
-  }
-
-  .notice-icon {
-    flex-shrink: 0;
-    margin-top: 2px;
-  }
-}
-
-.table-wrapper {
-  border-radius: 10px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  background: var(--surface);
-
-  .unmatched-table {
-    --el-table-border-color: var(--line);
-    --el-table-header-bg-color: color-mix(in srgb, var(--paper-soft) 80%, transparent);
-    --el-table-bg-color: var(--surface);
-    --el-table-tr-bg-color: var(--surface);
-    --el-table-row-hover-bg-color: color-mix(in srgb, var(--paper-soft) 60%, transparent);
-  }
-
-  .sender-cell {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-
-    .sender-name {
-      font-size: 13.5px;
-      color: var(--text-strong);
-    }
-    .sender-email {
-      font-size: 12px;
-      color: var(--muted);
-    }
-  }
-
-  .to-tag {
-    font-family: monospace;
-    font-size: 12px;
-  }
-
-  .subject-cell {
-    font-weight: 500;
-    color: var(--text-strong);
-  }
-}
-
-.pagination-bar {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 4px;
-}
-
-.detail-box {
-  .detail-meta-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-
-    .meta-item {
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-      font-size: 13.5px;
-
-      .meta-label {
-        width: 75px;
-        color: var(--muted);
-        flex-shrink: 0;
-      }
-      .meta-value {
-        color: var(--text-strong);
-      }
-    }
-  }
-
-  .mail-content-container {
-    max-height: 380px;
-    overflow-y: auto;
-    padding: 14px;
-    background: color-mix(in srgb, var(--paper-soft) 60%, transparent);
-    border-radius: 8px;
-    border: 1px solid var(--line);
-
-    .mail-plain-text {
-      white-space: pre-wrap;
-      word-break: break-word;
-      font-family: inherit;
-      margin: 0;
-      font-size: 13.5px;
-      color: var(--text);
-      line-height: 1.6;
-    }
-  }
+<style scoped>
+.page-scroll { height: 100%; width: 100%; background: var(--bg); }
+.quarantine-page { max-width: 960px; margin: 0 auto; padding: clamp(16px, 4vw, 40px); color: var(--text-strong); }
+.page-header, .detail-actions { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.page-header { flex-wrap: wrap; margin-bottom: 24px; }
+.page-header h2 { font-size: 22px; margin: 0 0 6px; }
+.page-header p, .message-summary span, time, .detail-meta dt { color: var(--muted); font-size: 13px; }
+.page-header p { margin: 0; }
+.page-header button svg { margin-inline-end: 6px; }
+.message-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.message-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px 24px; padding: 16px 20px; }
+.message-row + .message-row { border-top: 1px solid var(--line); }
+.message-summary { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.message-summary strong { font-size: 15px; margin-bottom: 2px; }
+.message-row time { font-variant-numeric: tabular-nums; }
+.view-button { justify-self: end; }
+.pagination { margin-top: 16px; justify-content: flex-end; }
+.detail-meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin: 0; }
+.detail-meta dd { margin: 0; overflow-wrap: anywhere; }
+.mail-body { padding: 16px 0 4px; margin-top: 16px; border-top: 1px solid var(--line); overflow-x: auto; }
+.mail-body pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 0; }
+.attachments { margin-top: 16px; overflow-wrap: anywhere; }
+.attachments ul { padding-inline-start: 20px; }
+:global(.quarantine-dialog .el-dialog__title) { overflow-wrap: anywhere; }
+:global(.quarantine-dialog .el-dialog__body) { max-height: 58dvh; overflow: auto; }
+@media (max-width: 760px) {
+  .message-row { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 14px; }
+  .message-summary { grid-column: 1 / -1; }
+  .message-row time { font-size: 12px; }
 }
 </style>

@@ -42,7 +42,7 @@ const unmatchedService = {
 
 		const detail = await c.env.db.prepare(`
 			SELECT email_id AS emailId, send_email AS sendEmail, name, to_email AS toEmail,
-				subject, content, type, status, unread, create_time AS createTime,
+				subject, content, text, type, status, unread, create_time AS createTime,
 				recipient, cc, bcc
 			FROM email
 			WHERE email_id = ? AND user_id = ? AND account_id = ? AND is_del = 0
@@ -52,7 +52,7 @@ const unmatchedService = {
 		await emailService.emailAddReplyTo(c, [detail]);
 
 		const attachments = await c.env.db.prepare(`
-			SELECT attachment_id AS attachmentId, key, name, size, type
+			SELECT att_id AS attachmentId, key, filename AS name, size, type
 			FROM attachments
 			WHERE email_id = ? AND user_id = ? AND account_id = ?
 		`).bind(id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID).all();
