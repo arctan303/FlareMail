@@ -40,6 +40,16 @@ npx --yes pnpm@10.34.5 run deploy
 
 Adding the binding alone does not select the provider. Local simulated bindings do not deliver real mail. Do not add remote = true for ordinary local testing. [Platform setup](https://developers.cloudflare.com/email-service/get-started/send-emails/)
 
+## Default sender
+
+Save a default sender under Mailbox aliases in personal settings, or choose an address in the compose header and select **Set as default**. The next new message opens with that address. Changing the sender for an individual message affects that message. Replies and drafts keep their own sender.
+
+## Saved attachments
+
+Open **Saved attachments** in the composer and choose **Upload to saved attachments** to store a file you want to reuse, such as a résumé. Choose **Attach** beside a saved file to send it as a regular attachment. Your mailbox aliases share your private list. Removing a file from the list leaves attachments in sent messages available to download.
+
+Saved attachments require an R2 binding and database patch 329. When you select a saved file, the browser sends a reference to the file. The attachment limits below apply to each message.
+
 ## Attachments and size
 
 Web and CLI send/reply requests allow at most 32 MiB for the complete HTTP body, including text, encoded attachments and JSON overhead. Oversized requests return 413 before full reading or parsing. This request limit does not increase attachment or provider limits.

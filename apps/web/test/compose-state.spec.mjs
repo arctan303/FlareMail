@@ -5,11 +5,23 @@ import {
   editorSnapshot,
   findComposeAccount,
   htmlToPlainText,
+  mergeComposeSenderAccounts,
   normalizeReplySubject,
   replyContext,
   replyRecipients,
   sentRecipients,
 } from '../src/utils/compose-state.js'
+
+test('uses fresh default mailbox details while preserving the reply fallback order', () => {
+  const primary = { accountId: 1, email: 'primary@example.test' }
+  const staleAlias = { accountId: 2, email: 'old@example.test' }
+  const preferred = { accountId: 2, email: 'new@example.test' }
+  const merged = mergeComposeSenderAccounts([primary, staleAlias, { ...primary }], preferred)
+  assert.deepEqual(merged, [primary, preferred])
+  assert.equal(replyContext({ toEmail: 'removed@example.test' }, merged).account, primary)
+  const newAlias = { accountId: 3, email: 'alias@example.test' }
+  assert.deepEqual(mergeComposeSenderAccounts([primary, staleAlias], newAlias), [primary, staleAlias, newAlias])
+})
 
 test('reply subject normalization removes only reply prefixes and preserves forwarding semantics', () => {
   assert.equal(normalizeReplySubject(' re[12]：回复: 回覆：答复:  Project '), 'Re: Project')

@@ -18,6 +18,7 @@ import { isAdmin, resolvePermKeys } from '../security/admin-identity';
 import managedDomainService from './managed-domain-service';
 import localeService from './locale-service';
 import { selectSecurityUser, sessionEpoch, sessionEpochColumns } from '../security/session-epoch';
+import cliTokenService from './cli-token-service';
 
 const userService = {
 
@@ -49,7 +50,7 @@ const userService = {
 		user.forwardStatus = userRow.forwardStatus;
 		user.mainForwardStatus = userRow.mainForwardStatus;
 		user.forwardEmail = userRow.forwardEmail;
-		user.hasCliToken = !!userRow.cliToken;
+		user.hasCliToken = await cliTokenService.hasAnyToken(c, userId);
 		user.domainList = await managedDomainService.suffixes(c);
 		user.googleEmail = userRow.googleEmail || '';
 		// Empty string means "never chosen" so the client can fall back to its cache.
@@ -102,9 +103,11 @@ const userService = {
 		const passwordError = cryptoUtils.passwordPolicyError(password);
 		if (passwordError) throw new BizError(passwordError);
 		const { salt, hash } = await cryptoUtils.hashPassword(password);
+		const tokenStatements = await cliTokenService.revokeAllStatements(c, [userId]);
 		await c.env.db.batch([
 			c.env.db.prepare("UPDATE user SET password = ?, salt = ?, cli_token = '' WHERE user_id = ?").bind(hash, salt, userId),
 			c.env.db.prepare('DELETE FROM oauth_authorization_code WHERE user_id = ? AND used_at IS NULL').bind(userId),
+			...tokenStatements,
 		]);
 		await sessionService.revokeAll(c, userId);
 	},
@@ -186,14 +189,23 @@ const userService = {
 
 	async clearGoogleBinding(c, userId) {
 		const columns = await sessionEpochColumns(c);
-		await c.env.db.prepare(`UPDATE user SET google_sub = '', google_email = '', cli_token = ''
-			${columns.epoch ? ', session_epoch = session_epoch + 1' : ''}
-			${columns.preserved ? ", preserved_session_hash = ''" : ''} WHERE user_id = ?`).bind(userId).run();
+		const tokenStatements = await cliTokenService.revokeAllStatements(c, [userId]);
+		await c.env.db.batch([
+			c.env.db.prepare(`UPDATE user SET google_sub = '', google_email = '', cli_token = ''
+				${columns.epoch ? ', session_epoch = session_epoch + 1' : ''}
+				${columns.preserved ? ", preserved_session_hash = ''" : ''} WHERE user_id = ?`).bind(userId),
+			...tokenStatements,
+		]);
 	},
 
 	async delete(c, userId) {
 		await this.assertNotAdminTarget(c, userId);
-		await orm(c).update(user).set({ isDel: isDel.DELETE, cliToken: '' }).where(eq(user.userId, userId)).run();
+		const tokenStatements = await cliTokenService.revokeAllStatements(c, [userId]);
+		await c.env.db.batch([
+			c.env.db.prepare('UPDATE user SET is_del = ?, cli_token = ? WHERE user_id = ?')
+				.bind(isDel.DELETE, '', Number(userId)),
+			...tokenStatements,
+		]);
 		await sessionService.revokeAll(c, userId);
 	},
 
@@ -207,6 +219,7 @@ const userService = {
 		await Promise.all(userIds.map(userId => sessionService.revokeAll(c, userId)));
 		await assertObjectDeleteQueue(c);
 		const placeholders = userIds.map(() => '?').join(',');
+		const tokenStatements = await cliTokenService.revokeAllStatements(c, userIds);
 		await c.env.db.batch([
 			c.env.db.prepare(`
 				INSERT OR REPLACE INTO object_delete_queue(key)
@@ -221,6 +234,7 @@ const userService = {
 			c.env.db.prepare(`DELETE FROM send_request WHERE user_id IN (${placeholders})`).bind(...userIds),
 			c.env.db.prepare(`DELETE FROM email WHERE user_id IN (${placeholders})`).bind(...userIds),
 			c.env.db.prepare(`DELETE FROM account WHERE user_id IN (${placeholders})`).bind(...userIds),
+			...tokenStatements,
 			c.env.db.prepare(`DELETE FROM user WHERE user_id IN (${placeholders})`).bind(...userIds),
 		]);
 	},
@@ -375,6 +389,7 @@ const userService = {
 			.run();
 
 		if (status === userConst.status.BAN) {
+			await cliTokenService.revokeAll(c, userId);
 			await sessionService.revokeAll(c, userId);
 		}
 	},
@@ -603,54 +618,16 @@ const userService = {
 	},
 
 	async verifyCliToken(c, token) {
-		if (!token) return null;
-		const tokenHash = await cryptoUtils.hashSecret(token);
-		const db = orm(c);
-		const userRow = await db.select().from(user)
-			.where(and(
-				eq(user.cliToken, `sha256$${tokenHash}`),
-				eq(user.isDel, isDel.NORMAL),
-				eq(user.status, userConst.status.NORMAL),
-			)).get();
-		if (!userRow) return null;
-		return userRow;
+		const record = await cliTokenService.verify(c, token);
+		return record?.user || null;
 	},
 
 	async genCliToken(c, userId) {
-		// Web callers must retain the credential snapshot authenticated by the
-		// middleware. Re-reading after an asynchronous token hash must not grant
-		// an old request the authority of a migrated identity.
-		const authenticated = c.get?.('user');
-		const session = c.get?.('session');
-		const snapshot = authenticated || await this.selectByIdIncludeDel(c, userId);
-		if (!snapshot || snapshot.userId !== Number(userId) || snapshot.isDel !== isDel.NORMAL
-			|| snapshot.status !== userConst.status.NORMAL
-			|| ((authenticated || session) && (!session || !sessionService.matchesEpoch(session, snapshot)))) {
-			throw new BizError(t('authExpired'), 401);
-		}
-		const columns = await sessionEpochColumns(c);
-		const bytes = new Uint8Array(32);
-		crypto.getRandomValues(bytes);
-		const token = 'cl_' + cryptoUtils.toBase64Url(bytes);
-		const tokenHash = await cryptoUtils.hashSecret(token);
-		const epochCondition = columns.epoch ? ' AND session_epoch = ?' : '';
-		const preservedCondition = columns.preserved ? ' AND preserved_session_hash = ?' : '';
-		const revocationCondition = session && columns.revocations ? ` AND NOT EXISTS (
-			SELECT 1 FROM session_revocation WHERE session_hash = ? AND expires_at > ?
-		)` : '';
-		const updated = await c.env.db.prepare(`UPDATE user SET cli_token = ?
-			WHERE user_id = ? AND password = ? AND email = ? COLLATE NOCASE AND is_del = 0 AND status = 0
-			${epochCondition}${preservedCondition}${revocationCondition}`)
-			.bind(`sha256$${tokenHash}`, userId, snapshot.password, snapshot.email,
-				...(columns.epoch ? [sessionEpoch(snapshot.sessionEpoch)] : []),
-				...(columns.preserved ? [snapshot.preservedSessionHash || ''] : []),
-				...(session && columns.revocations ? [session.hash, Date.now()] : [])).run();
-		if (Number(updated.meta?.changes || 0) !== 1) throw new BizError(t('authExpired'), 401);
-		return token;
+		return await cliTokenService.rotate(c, userId);
 	},
 
 	async revokeCliToken(c, userId) {
-		await orm(c).update(user).set({ cliToken: '' }).where(eq(user.userId, userId)).run();
+		await cliTokenService.revokeAll(c, userId);
 	}
 
 };

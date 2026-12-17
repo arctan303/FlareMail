@@ -10,6 +10,7 @@ export const setupStatus = {setupRequired:false,upgradeRequired:false,upgradeBlo
 
 export function createPlaygroundApi(locale='zh') {
     const state=createSeed(locale), sentRequests=new Map(), assets=new Map(), objects=new Set(), trashSnapshots=new Map();
+    const savedFiles = new Map();
     const fail=(zh,en,code=400)=>{throw {code,message:locale==='en'?en:zh};};
     const required=(list,key,id)=>list.find(item=>item[key]===Number(id))||fail('示例数据不存在，请刷新后重试。','Sample data not found. Refresh to start again.');
     const myAccounts=(includeDeleted=false)=>state.accounts.filter(a=>a.userId===1&&(includeDeleted||!a.isDel));
@@ -92,6 +93,30 @@ export function createPlaygroundApi(locale='zh') {
         const p={...Object.fromEntries(parsed.searchParams),...params};
         const d=typeof data==='string'?JSON.parse(data||'{}'):(data||{});
         const key=method+' '+path;
+        if (path === '/my/saved-attachments' && (method === 'GET' || method === 'POST')) {
+            const ownerId = method === 'GET' ? p.ownerId : d.ownerId;
+            if (ownerId != null && Number(ownerId) !== 1) fail('邮箱会话已变化。', 'The mailbox session changed.', 409);
+            if (method === 'GET') {
+                const records = [...savedFiles.values()].reverse().filter(({ cursor }) => !p.before || cursor < Number(p.before));
+                const page = records.slice(0, 30);
+                return { available: true, userId: 1, items: clone(page.map(({ item }) => item)), nextBefore: records.length > page.length ? page.at(-1).cursor : null };
+            }
+            const filename = String(d.filename || '').trim();
+            if (!filename || typeof d.content !== 'string' || !d.content || d.content.length > 14 * 1024 * 1024) {
+                fail('请选择不超过 10 MiB 的非空文件。', 'Choose a non-empty file up to 10 MiB.');
+            }
+            let bytes;
+            try { bytes = Uint8Array.from(atob(d.content), char => char.charCodeAt(0)); }
+            catch { fail('附件内容无效。', 'Invalid attachment content.'); }
+            if (!bytes.length || bytes.length > 10 * 1024 * 1024) fail('附件大小无效。', 'Invalid attachment size.');
+            const item = { id: crypto.randomUUID(), filename, size: bytes.length, contentType: d.contentType || 'application/octet-stream' };
+            savedFiles.set(item.id, { item, cursor: state.nextId++, blob: new Blob([bytes], { type: item.contentType }) });
+            return clone(item);
+        }
+        if (method === 'DELETE' && /^\/my\/saved-attachments\/[a-f0-9-]{36}$/.test(path)) {
+            if (!savedFiles.delete(path.split('/').at(-1))) fail('常用附件已移除。', 'The saved attachment was removed.', 404);
+            return {};
+        }
         if (method === 'GET' && /^\/my\/webhooks\/\d+(\/deliveries)?$/.test(path)) {
             const accountId = Number(path.split('/')[3]);
             if (!myAccounts().some(a => a.accountId === accountId)) fail('邮箱不存在。', 'Mailbox not found.', 404);
@@ -252,6 +277,14 @@ export function createPlaygroundApi(locale='zh') {
             if(seen.size>20)fail('收件人、抄送和密送合计最多20人。','To, Cc and Bcc can contain at most 20 recipients.');
             const account=required(myAccounts(),'accountId',d.accountId);
             const attachments=(d.attachments||[]).map(att=>{
+                if (att.savedAttachmentId !== undefined) {
+                    const saved = savedFiles.get(att.savedAttachmentId);
+                    if (!saved) fail('常用附件已移除。', 'The saved attachment was removed.', 404);
+                    const { filename, size, contentType } = saved.item;
+                    const key = 'uploads/' + state.nextId++ + '/' + filename;
+                    assets.set(key, objectUrl(saved.blob));
+                    return { filename, size, contentType, key };
+                }
                 const key='uploads/'+state.nextId+++'/'+att.filename;
                 const bytes=Uint8Array.from(atob(att.content),c=>c.charCodeAt(0));
                 assets.set(key,objectUrl(new Blob([bytes],{type:att.contentType||'application/octet-stream'})));
@@ -291,6 +324,7 @@ export function createPlaygroundApi(locale='zh') {
         case 'DELETE /contact/delete': state.contacts=state.contacts.filter(c=>c.contactId!==Number(d.contactId));return {};
         case 'PUT /my/locale': locale=d.locale;state.users[0].locale=d.locale;return {locale:d.locale};
         case 'PUT /my/forward': Object.assign(state.users[0],d);return {};
+        case 'GET /my/cliTokens': return clone({upgradeRequired:false,limit:10,tokens:[]});
         case 'PUT /my/resetPassword': state.users[0].hasCliToken=false;return {};
         case 'POST /my/genCliToken': state.users[0].hasCliToken=true;return {token:'sample-only-'+state.nextId+++'-not-a-real-token'};
         case 'POST /my/revokeCliToken': state.users[0].hasCliToken=false;return {};

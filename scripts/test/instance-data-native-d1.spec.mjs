@@ -17,10 +17,12 @@ test('safe restore SQL roundtrips through native local D1 with large Unicode/NUL
             CREATE TABLE email(email_id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,account_id INTEGER,content TEXT,text TEXT,status INTEGER);
             CREATE TABLE attachments(att_id INTEGER PRIMARY KEY,key TEXT);
             CREATE TABLE setting(title TEXT);
+            CREATE TABLE cli_token(token_id TEXT PRIMARY KEY,user_id INTEGER,name TEXT,scopes TEXT);
             CREATE TABLE managed_domain(domain TEXT PRIMARY KEY,enabled INTEGER);
             CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY);
             INSERT INTO user VALUES(1,'a@disabled.test','hash','salt','old-cli',2,'old-session');
             INSERT INTO account VALUES(3,1,'a@disabled.test');
+            INSERT INTO cli_token VALUES('ct_native',1,'legacy','["mail:read"]');
             INSERT INTO managed_domain VALUES('disabled.test',0);
             INSERT INTO schema_migrations VALUES(328);
             INSERT INTO setting VALUES('native test');
@@ -49,6 +51,7 @@ test('safe restore SQL roundtrips through native local D1 with large Unicode/NUL
             assert.equal(describeSnapshot(restored).databaseDigest, description.databaseDigest);
             assert.equal(restored.prepare('SELECT seq FROM sqlite_sequence WHERE name=?').get('email').seq, 900);
             assert.equal(restored.prepare('SELECT cli_token FROM user').get().cli_token, '');
+            assert.equal(restored.prepare('SELECT count(*) AS n FROM cli_token').get().n, 0);
             assert.equal(restored.prepare('SELECT session_epoch FROM user').get().session_epoch, 3);
             assert.throws(() => restored.exec("INSERT INTO account VALUES(5,1,'b@disabled.test')"), /disabled/);
         } finally { restored.close(); }

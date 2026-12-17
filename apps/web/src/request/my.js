@@ -7,4 +7,7 @@ export {
     setUserLocale,
     genCliToken,
     revokeCliToken,
+    cliTokenList,
+    createCliToken,
+    revokeCliTokenById,
 } from './index.js';

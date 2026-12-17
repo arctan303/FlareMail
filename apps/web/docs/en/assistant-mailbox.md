@@ -6,9 +6,9 @@ Give your assistant an email address as an entry point for tasks and reference m
 
 ## Give the assistant mail access
 
-Create an address in your instance and generate a CLI Token in personal settings. With that token, the assistant can list mailboxes, filter unread messages, fetch a message or attachment by ID, and send or reply to mail.
+Create an address in your instance and create a CLI Token in personal settings. Tokens are scoped (mail:read, mail:send, mail:modify, webhook:manage), so you can grant only what the assistant needs. With that token, the assistant can read a mailbox overview, filter unread messages, fetch a message or attachment by ID, and send or reply to mail. The same token can connect to `/api/mcp` for equivalent MCP tools.
 
-A token accesses its owner's data. To give an assistant its own account, create a separate member rather than sharing the administrator's token. HTML mail provides a readable body, and incremental queries reduce repeated full-list requests. See [CLI / Agent](/docs/en/cli) for endpoints and examples.
+A token accesses its owner's data. To give an assistant its own account, create a separate member rather than sharing the administrator's token. Create separate tokens for different scripts or assistants so each can be revoked independently. The assistant can start with the mailbox overview to see each mailbox's unread count, domain status and default sender, then filter by `accountId`. HTML mail provides a readable body, and incremental queries reduce repeated full-list requests. See [CLI / Agent](/docs/en/cli) for endpoints and examples.
 
 ## Notify a receiver when mail arrives
 

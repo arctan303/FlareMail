@@ -108,6 +108,20 @@ export function composeRecipientSnapshot(source = {}) {
   ]))
 }
 
+export function mergeComposeSenderAccounts(accounts, preferred) {
+  const byId = new Map()
+  for (const account of accounts) {
+    const id = String(account.accountId)
+    if (!byId.has(id)) byId.set(id, account)
+  }
+  // Updating an existing Map entry keeps the fallback order for replies and forwards.
+  if (preferred) {
+    const id = String(preferred.accountId)
+    byId.set(id, { ...byId.get(id), ...preferred })
+  }
+  return [...byId.values()]
+}
+
 export function findComposeAccount(accounts, { email, accountId } = {}) {
   const list = Array.isArray(accounts) ? accounts : []
   const normalizedEmail = String(email || '').trim().toLowerCase()

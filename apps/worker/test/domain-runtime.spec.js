@@ -77,8 +77,9 @@ beforeAll(async () => {
 	await markInstalled(env, ['example.com', 'retire.test'], []);
 	admin = await createIdentity(ADMIN, true);
 	member = await createIdentity(MEMBER);
-	await env.db.prepare('UPDATE user SET cli_token=? WHERE user_id=?')
-		.bind('sha256$' + await cryptoUtils.hashSecret(CLI_TOKEN), member.userId).run();
+	await env.db.prepare(`INSERT INTO cli_token(token_id,user_id,name,token_hash,scopes,created_at) VALUES (?,?,?,?,?,?)`)
+		.bind('ct_domain_runtime', member.userId, 'Domain fixture', 'sha256$' + await cryptoUtils.hashSecret(CLI_TOKEN),
+			JSON.stringify(['mail:read','mail:send','mail:modify','webhook:manage']), Date.now()).run();
 	historyId = (await env.db.prepare(`INSERT INTO email(user_id,account_id,type,status,send_email,to_email,subject,text)
 		VALUES (?,?,0,0,'outside@outside.test',?,'history survives domain suspension','saved history') RETURNING email_id AS id`)
 		.bind(member.userId, member.accountId, MEMBER).first()).id;

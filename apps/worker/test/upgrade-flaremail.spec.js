@@ -61,15 +61,34 @@ async function login(email) {
   return cookie.split(';')[0];
 }
 
+async function cliTokenSnapshot() {
+  const table = await env.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'cli_token'").first();
+  if (table) {
+    return (await env.db.prepare(`SELECT token_id, user_id, name, token_hash, scopes, last_used_at, expires_at
+      FROM cli_token ORDER BY token_id`).all()).results;
+  }
+  const users = (await env.db.prepare("SELECT user_id, cli_token FROM user WHERE cli_token LIKE 'sha256$%' ORDER BY user_id").all()).results;
+  return users.map(row => ({
+    token_id: `legacy-${row.user_id}`,
+    user_id: row.user_id,
+    name: '',
+    token_hash: row.cli_token,
+    scopes: '["mail:read","mail:send","mail:modify","webhook:manage"]',
+    last_used_at: null,
+    expires_at: null,
+  }));
+}
+
 async function businessSnapshot() {
   const rows = {};
   for (const table of BUSINESS_TABLES) {
     rows[table] = (await env.db.prepare('SELECT * FROM ' + identifier(table) + ' ORDER BY 1').all()).results;
 		// Patch 326 adds these defaults; compare their values as well as preserving
 		// every older business field, without hiding an incorrect migrated value.
-		if (table === 'user') rows[table] = rows[table].map(row => ({ session_epoch: 0, preserved_session_hash: '', ...row }));
+		if (table === 'user') rows[table] = rows[table].map(row => ({ session_epoch: 0, preserved_session_hash: '', ...row, cli_token: '' }));
 		if (table === 'email') rows[table] = rows[table].map(({ reply_to: _replyTo, ...emailRow }) => ({deleted_at:null,trash_revision:0,delivery_provider:'',delivery_recipients:'[]',ingress_source:'',...emailRow}));
   }
+  rows.cli_token = await cliTokenSnapshot();
   rows.attachmentBody = await (await env.r2.get(ATTACHMENT_KEY)).text();
   rows.keptSession = await env.kv.get('upgrade:kept-session');
   rows.keptProviderToken = await env.kv.get('oauth:provider:token:' + await cryptoUtils.hashSecret(EXISTING_ACCESS_TOKEN));
@@ -113,7 +132,7 @@ async function restoreFrozen318() {
     const salt = 'fixture-salt-' + id;
     const password = await cryptoUtils.genHashPassword(PASSWORD, salt);
     await env.db.prepare('INSERT INTO user(user_id,email,password,salt,is_admin,cli_token) VALUES (?,?,?,?,?,?)')
-      .bind(id, email, password, salt, admin, CLI_HASH).run();
+      .bind(id, email, password, salt, admin, CLI_HASH.slice(0, -1) + id).run();
     await env.db.prepare('INSERT INTO account(account_id,email,user_id,all_receive,is_default_send) VALUES (?,?,?,1,1)')
       .bind(id, email, id).run();
     await env.db.prepare("INSERT INTO email(email_id,account_id,user_id,subject,text,to_email,unread) VALUES (?,?,?,?,?,?,?)")

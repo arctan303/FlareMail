@@ -100,7 +100,7 @@ export function sanitizeRestoredDatabase(db) {
     update('user', {cli_token: "''", session_epoch: 'session_epoch+1', preserved_session_hash: "''"});
     update('setting', {cli_token: "''", oauth_provider_revision: 'oauth_provider_revision+1'});
     update('mail_delivery_config', {secret: "''", revision: 'revision+1'});
-    for (const table of ['oauth_authorization_code', 'verify_record', 'admin_confirmation', 'session_revocation', 'installation_guard']) {
+    for (const table of ['cli_token', 'oauth_authorization_code', 'verify_record', 'admin_confirmation', 'session_revocation', 'installation_guard']) {
         if (hasTable(db, table)) db.exec(`DELETE FROM ${quote(table)}`);
     }
     // Historical pending delivery must not notify callbacks again on restore.

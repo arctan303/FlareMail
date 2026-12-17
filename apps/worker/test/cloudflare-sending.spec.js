@@ -194,17 +194,20 @@ describe.sequential('selectable Cloudflare sending', () => {
     const e=cf(); expect((await send({receiveEmail:[ADMIN,'friend@outside.test']},e)).status).toBe(200);
     expect(e.email.send.mock.calls[0][0].to).toEqual([ADMIN,'friend@outside.test']);
   });
-  it('applies the same provider selection to CLI sending', async () => {
-    const token='cf-cli-fixture-token'; await env.db.prepare('UPDATE user SET cli_token = ? WHERE user_id = ?').bind('sha256$' + await cryptoUtils.hashSecret(token),memberId).run();
+  it('delivers CLI attachments through the selected Cloudflare provider', async () => {
+    const token='cf-cli-fixture-token'; await env.db.prepare(`INSERT INTO cli_token(token_id,user_id,name,token_hash,scopes,created_at) VALUES (?,?,?,?,?,?)`).bind('ct_cf_fixture',memberId,'Cloudflare fixture','sha256$' + await cryptoUtils.hashSecret(token),JSON.stringify(['mail:read','mail:send','mail:modify','webhook:manage']),Date.now()).run();
     await select('cloudflare'); const e=cf();
-    const r=await api('/cli/emails/send',{method:'POST',token,body:{accountId,to:'friend@outside.test',subject:'CLI provider',body:'CLI <b>literal</b> **markdown**',requestId:'cf_cli_fixture_send01'}},e);
+    const attachment = { filename: 'document.txt', content: 'ZmlsZQ==', contentType: 'text/plain' };
+    const r=await api('/cli/emails/send',{method:'POST',token,body:{accountId,to:'friend@outside.test',subject:'CLI provider',body:'CLI <b>literal</b> **markdown**',requestId:'cf_cli_fixture_send01',attachments:[attachment]}},e);
     expect(r.status).toBe(200); expect(e.email.send).toHaveBeenCalledOnce();
     expect(e.email.send.mock.calls[0][0].html).toContain('CLI &lt;b&gt;literal&lt;/b&gt; **markdown**');
+    expect(e.email.send.mock.calls[0][0].attachments).toEqual([{ filename: 'document.txt', content: 'ZmlsZQ==', type: 'text/plain', disposition: 'attachment' }]);
     const sentId=(await r.json()).data.id;
-    const reply=await api(`/cli/emails/${sentId}/reply`,{method:'POST',token,body:{body:'reply <tag>',requestId:'cf_cli_fixture_reply01'}},e);
+    const reply=await api(`/cli/emails/${sentId}/reply`,{method:'POST',token,body:{body:'reply <tag>',requestId:'cf_cli_fixture_reply01',attachments:[{ filename: 'reply.txt', content: 'cmVwbHk=' }]}},e);
     expect(reply.status).toBe(200); expect(e.email.send).toHaveBeenCalledTimes(2);
     expect(e.email.send.mock.calls[1][0].to).toEqual(['friend@outside.test']);
     expect(e.email.send.mock.calls[1][0].html).toContain('reply &lt;tag&gt;');
+    expect(e.email.send.mock.calls[1][0].attachments).toEqual([{ filename: 'reply.txt', content: 'cmVwbHk=', type: 'application/octet-stream', disposition: 'attachment' }]);
   });
   it('keeps 323 login available, upgrades through the administrator and preserves the previous route and mail', async () => {
     await pending324(); const e=cf();

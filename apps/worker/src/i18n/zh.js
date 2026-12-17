@@ -72,7 +72,20 @@ const zh = {
 	cloudflareEmailRejected: "Cloudflare 拒绝了邮件，请检查邮件内容及发信配置。",
 	conversationViewLimit: "会话视图最多支持每位用户 10,000 封有效邮件。",
 	sendRequestTooLarge: '发信请求体超过 32 MiB 限制，请缩小正文或附件。',
+	savedAttachmentInvalid: '常用附件无效。',
+	savedAttachmentTooLarge: '上传的文件超过常用附件大小限制。',
+	savedAttachmentNeedsR2: '请绑定 R2 存储后再使用常用附件。',
+	savedAttachmentNeedsUpgrade: '应用数据库补丁 329 后即可使用常用附件。',
+	savedAttachmentOwnerChanged: '登录账号已切换，请重新打开常用附件后再试。',
+	savedAttachmentNotFound: '常用附件已不可用。请从邮件中移除该附件，或重新选择文件。',
 	invalidSendRequest: '发信请求体无效。',
+	cliTokenDefaultName: '默认',
+	cliTokenUpgradeRequired: '应用数据库补丁 330 后即可管理多个 CLI Token。',
+	cliTokenNameInvalid: 'Token 名称不能为空且不超过 64 个字符。',
+	cliTokenScopesInvalid: 'Token 权限范围无效。',
+	cliTokenExpiryInvalid: 'Token 过期时间无效。',
+	cliTokenLimitReached: '每个用户最多创建 {{limit}} 个 CLI Token。',
+	cliTokenScopeDenied: 'CLI Token 缺少所需权限：{{scope}}',
 };
 
 export default zh;

@@ -1,5 +1,15 @@
 export const zh = {
   trash: '回收站',
+  savedAttachments: {
+    title: '常用附件', upload: '上传到常用附件', add: '添加到邮件', added: '已添加', remove: '移除',
+    empty: '还没有常用附件。上传后可以在多封邮件中选用。', preview: '体验中的文件只保存在当前页面。',
+    r2Required: '常用附件需要实例绑定 R2。你仍可从本机添加附件。',
+    upgradeRequired: '常用附件需要数据库补丁 329。你仍可从本机添加附件。',
+    loadFailed: '常用附件加载失败。', uploadFailed: '上传常用附件失败。', uploaded: '已保存到常用附件',
+    invalidSize: '请选择不超过 10 MiB 的非空文件。', removeFailed: '移除常用附件失败。',
+    removeConfirm: '从常用附件移除「{name}」？已发送邮件中的附件仍可下载。',
+    loadMore: '加载更多', retry: '重试',
+  },
   mailRecovery: {
     description: '已删除邮件保留30天，可恢复至原邮箱；到期后自动彻底删除。',
     restore: '恢复', purge: '彻底删除', refresh: '刷新', search: '搜索回收站',
@@ -15,6 +25,7 @@ export const zh = {
     emptyBatchConfirm: '回收站共 {total} 封邮件，本次将彻底删除其中 {count} 封，剩余邮件请再次清空。无法恢复，是否继续？',
     expires: '到期时间', emptyProgress: '正在清空，已删除 {count} 封',
     defaultSender: '默认发件地址', defaultSenderDescription: '新写信优先使用此邮箱；回复和已有草稿继续使用原发件地址。',
+    setDefaultSender: '设为默认', defaultSenderSelected: '默认发件地址',
     chooseSender: '选择启用的发件邮箱', noActiveSender: '没有可用的启用邮箱，请先启用域名或添加邮箱。',
     defaultSenderLoadFailed: '默认发件地址加载失败，请刷新重试。', defaultSenderSaveFailed: '默认发件地址保存失败。', defaultSenderSaved: '默认发件地址已保存',
     loadFailed: '回收站加载失败，请刷新重试。', operationFailed: '操作未完成，请刷新后重试。',
@@ -23,6 +34,16 @@ export const zh = {
 
 export const en = {
   trash: 'Trash',
+  savedAttachments: {
+    title: 'Saved attachments', upload: 'Upload to saved attachments', add: 'Attach', added: 'Attached', remove: 'Remove',
+    empty: 'No saved attachments yet. Upload a file to reuse it in multiple messages.', preview: 'Files in this demo stay in the current page.',
+    r2Required: 'Saved attachments require an R2 binding. You can still attach files from your device.',
+    upgradeRequired: 'Saved attachments require database patch 329. You can still attach files from your device.',
+    loadFailed: 'Could not load saved attachments.', uploadFailed: 'Could not upload the file.', uploaded: 'File saved',
+    invalidSize: 'Choose a non-empty file up to 10 MiB.', removeFailed: 'Could not remove the saved attachment.',
+    removeConfirm: 'Remove “{name}” from saved attachments? Files in sent messages will remain available.',
+    loadMore: 'Load more', retry: 'Retry',
+  },
   mailRecovery: {
     description: 'Deleted messages stay for 30 days. Restore them to their original mailbox before automatic permanent deletion.',
     restore: 'Restore', purge: 'Delete permanently', refresh: 'Refresh', search: 'Search Trash',
@@ -38,6 +59,7 @@ export const en = {
     emptyBatchConfirm: 'Trash contains {total} messages. This operation permanently deletes {count}; empty Trash again for the remainder. Continue? This cannot be undone.',
     expires: 'Expires', emptyProgress: 'Emptying Trash: {count} deleted',
     defaultSender: 'Default sender', defaultSenderDescription: 'Used for new messages. Replies and existing drafts keep their original sender.',
+    setDefaultSender: 'Set as default', defaultSenderSelected: 'Default sender',
     chooseSender: 'Choose an enabled mailbox', noActiveSender: 'No enabled sender is available. Enable a domain or add a mailbox first.',
     defaultSenderLoadFailed: 'Could not load the default sender. Refresh to try again.', defaultSenderSaveFailed: 'Could not save the default sender.', defaultSenderSaved: 'Default sender saved',
     loadFailed: 'Could not load Trash. Refresh to try again.', operationFailed: 'The operation did not complete. Refresh and try again.',

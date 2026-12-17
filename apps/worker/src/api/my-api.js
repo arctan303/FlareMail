@@ -8,6 +8,7 @@ import securityService from '../service/security-service';
 import cryptoUtils, { MAX_PASSWORD_LENGTH } from '../utils/crypto-utils';
 import BizError from '../error/biz-error';
 import localeService from '../service/locale-service';
+import cliTokenService from '../service/cli-token-service';
 
 app.get('/my/loginUserInfo', async (c) => {
 	const user = await userService.loginUserInfo(c, userContext.getUserId(c));
@@ -59,6 +60,26 @@ app.put('/my/locale', async (c) => {
 	return c.json(result.ok({
 		locale: await localeService.set(c, userContext.getUserId(c), params?.locale),
 	}));
+});
+
+app.get('/my/cliTokens', async (c) => {
+	c.header('Cache-Control', 'no-store');
+	const data = await cliTokenService.list(c, userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.post('/my/cliTokens', async (c) => {
+	c.header('Cache-Control', 'no-store');
+	await recentAuthService.require(c);
+	const params = await c.req.json().catch(() => null);
+	const created = await cliTokenService.create(c, userContext.getUserId(c), params);
+	return c.json(result.ok(created));
+});
+
+app.delete('/my/cliTokens/:id', async (c) => {
+	c.header('Cache-Control', 'no-store');
+	await cliTokenService.revoke(c, userContext.getUserId(c), c.req.param('id'));
+	return c.json(result.ok());
 });
 
 app.post('/my/genCliToken', async (c) => {

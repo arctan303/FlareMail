@@ -73,6 +73,19 @@ const en = {
 	conversationViewLimit: "Conversation view supports up to 10,000 active messages per user.",
 	sendRequestTooLarge: 'The send request body exceeds the 32 MiB limit. Reduce the body or attachments.',
 	invalidSendRequest: 'Invalid send request body.',
+	savedAttachmentInvalid: 'Invalid saved attachment.',
+	savedAttachmentTooLarge: 'The file upload exceeds the saved attachment size limit.',
+	savedAttachmentNeedsR2: 'Bind R2 storage before using saved attachments.',
+	savedAttachmentNeedsUpgrade: 'Apply database upgrade 329 before using saved attachments.',
+	savedAttachmentOwnerChanged: 'The signed-in account changed. Reopen saved attachments and try again.',
+	savedAttachmentNotFound: 'The saved attachment is unavailable. Remove it from this message or select another file.',
+	cliTokenDefaultName: 'Default',
+	cliTokenUpgradeRequired: 'Apply database upgrade 330 to manage multiple CLI tokens.',
+	cliTokenNameInvalid: 'Token name must be between 1 and 64 characters.',
+	cliTokenScopesInvalid: 'CLI token scopes are invalid.',
+	cliTokenExpiryInvalid: 'CLI token expiry is invalid.',
+	cliTokenLimitReached: 'Each user can create at most {{limit}} CLI tokens.',
+	cliTokenScopeDenied: 'CLI token lacks the required scope: {{scope}}',
 };
 
 export default en;

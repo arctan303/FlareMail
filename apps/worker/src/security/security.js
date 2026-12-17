@@ -6,6 +6,7 @@ import { isDel, userConst } from '../const/entity-const';
 import cryptoUtils from '../utils/crypto-utils';
 import { isAllowedOrigin } from '../utils/origin-utils';
 import { isAdmin, resolvePermKeys } from './admin-identity';
+import cliTokenService from '../service/cli-token-service';
 
 import { t } from '../i18n/i18n'
 import app from '../hono/hono';
@@ -84,11 +85,31 @@ app.use('*', async (c, next) => {
 
 	if (pathMatches(path, '/cli')) {
 		const token = (c.req.header(constant.TOKEN_HEADER) || '').replace('Bearer ', '');
-		const userRow = await userService.verifyCliToken(c, token);
-		if (!userRow) {
+		const record = await cliTokenService.verify(c, token);
+		if (!record) {
 			throw new BizError('CLI token invalid or not configured', 401);
 		}
-		c.set('user', userRow);
+		const requiredScope = requiredCliScope(c.req.method, path);
+		if (!requiredScope) {
+			throw new BizError(t('unauthorized'), 403);
+		}
+		if (!record.token.scopes.includes(requiredScope)) {
+			throw new BizError(t('cliTokenScopeDenied', { scope: requiredScope }), 403);
+		}
+		c.set('user', record.user);
+		c.set('cliToken', record.token);
+		return await next();
+	}
+
+	if (pathMatches(path, '/mcp')) {
+		c.header('Cache-Control', 'no-store');
+		const token = (c.req.header(constant.TOKEN_HEADER) || '').replace('Bearer ', '');
+		const record = await cliTokenService.verify(c, token);
+		if (!record) {
+			throw new BizError('CLI token invalid or not configured', 401);
+		}
+		c.set('user', record.user);
+		c.set('cliToken', record.token);
 		return await next();
 	}
 
@@ -146,6 +167,24 @@ async function isTrustedMutation(c) {
 
 function pathMatches(path, route) {
 	return path === route || path.startsWith(`${route}/`);
+}
+
+const CLI_SCOPE_RULES = [
+	['GET', /^\/cli\/accounts$/, 'mail:read'],
+	['GET', /^\/cli\/overview$/, 'mail:read'],
+	['GET', /^\/cli\/emails$/, 'mail:read'],
+	['GET', /^\/cli\/emails\/[^/]+$/, 'mail:read'],
+	['GET', /^\/cli\/attachments\/.+$/, 'mail:read'],
+	['POST', /^\/cli\/emails\/send$/, 'mail:send'],
+	['POST', /^\/cli\/emails\/[^/]+\/reply$/, 'mail:send'],
+	['PUT', /^\/cli\/emails\/[^/]+\/read$/, 'mail:modify'],
+	['DELETE', /^\/cli\/emails\/[^/]+$/, 'mail:modify'],
+	[null, /^\/cli\/webhooks(?:\/.*)?$/, 'webhook:manage'],
+];
+
+function requiredCliScope(method, path) {
+	const rule = CLI_SCOPE_RULES.find(([ruleMethod, pattern]) => (!ruleMethod || ruleMethod === method) && pattern.test(path));
+	return rule ? rule[2] : null;
 }
 
 function permKeyToPaths(permKeys) {

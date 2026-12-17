@@ -137,6 +137,7 @@ async function resetToFreshDatabase() {
 	await env.db.batch([
 		env.db.prepare('DROP TABLE IF EXISTS account'),
 		env.db.prepare('DROP TABLE IF EXISTS attachments'),
+		env.db.prepare('DROP TABLE IF EXISTS cli_token'),
 		env.db.prepare('DROP TABLE IF EXISTS contact'),
 		env.db.prepare('DROP TABLE IF EXISTS email'),
 		env.db.prepare('DROP TABLE IF EXISTS object_delete_queue'),

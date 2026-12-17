@@ -8,7 +8,11 @@
         :account-options="accountOptions"
         :subject="form.subject"
         :is-minimized="isMinimized"
+        :can-set-default="canSetDefaultSender"
+        :is-default-sender="isDefaultSender"
+        :saving-default-sender="savingDefaultSender"
         @change="onSendAccountChange"
+        @set-default="saveCurrentDefaultSender"
         @toggle-minimize="isMinimized = !isMinimized"
         @close="close"
       />
@@ -117,6 +121,11 @@
               <span>{{ $t('addAttachment') }}</span>
             </button>
 
+            <button type="button" class="bottom-tool-btn" @click="showSavedAttachments = true">
+              <Icon icon="solar:diskette-linear" width="18" height="18" />
+              <span>{{ $t('savedAttachments.title') }}</span>
+            </button>
+
             <button type="button" class="bottom-tool-btn danger" @click="clearContent" :title="$t('clearAllContent')">
               <Icon icon="solar:eraser-linear" width="17" height="17" />
               <span>{{ $t('clearAll') }}</span>
@@ -149,6 +158,12 @@
       @delete-recent="onDeleteRecentRecipient"
       @clear-recent="onClearRecentRecipients"
     />
+    <ComposeSavedAttachments
+      v-model:visible="showSavedAttachments"
+      :owner-id="userStore.user.userId"
+      :attachments="form.attachments"
+      @add="addSavedAttachment"
+    />
   </div>
   </transition>
 </template>
@@ -160,11 +175,13 @@ import tinyEditor from '@/components/tiny-editor/index.vue'
 import ComposeHeader from './components/ComposeHeader.vue'
 import ComposeAttachments from './components/ComposeAttachments.vue'
 import ComposeContactsModal from './components/ComposeContactsModal.vue'
+import ComposeSavedAttachments from './components/ComposeSavedAttachments.vue'
 import {useUserStore} from "@/store/user.js";
 import {useSettingStore} from '@/store/setting.js'
 import {isMailboxDomainEnabled} from '@/utils/domain-management.js'
 import {emailSend, mailIdentities} from "@/request/email.js";
-import {accountGetDefaultSend} from '@/request/account.js';
+import {accountGetDefaultSend, accountSetDefaultSend} from '@/request/account.js';
+import {loginUserInfo} from '@/request/my.js';
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
@@ -189,6 +206,7 @@ import {
   createComposeLoadGate,
   editorSnapshot,
   findComposeAccount,
+  mergeComposeSenderAccounts,
   normalizeReplySubject,
   replyContext,
   loadReplyAllContext,
@@ -234,8 +252,13 @@ const isDraftAccountInvalid = ref(false);
 const composeLoad = createComposeLoadGate();
 
 const senderAccounts = computed(() => {
-  const list = [...(userStore.user.accountList || []), ...(accountStore.accountList || [])]
-    .filter((account, index, all) => all.findIndex(item => String(item.accountId) === String(account.accountId)) === index);
+  const preferred = userStore.user.defaultSendAccount;
+  const ownerId = userStore.user.userId;
+  // A default selected in another tab can be newer than the local mailbox lists.
+  const authoritativeDefault = preferred?.email && ownerId && Number(preferred.userId) === Number(ownerId) ? preferred : null;
+  const list = mergeComposeSenderAccounts(
+    [...(userStore.user.accountList || []), ...(accountStore.accountList || [])], authoritativeDefault,
+  );
   if (userStore.user?.email) {
     const mainEmail = userStore.user.email;
     const hasMain = list.some(item => item.email?.toLowerCase() === mainEmail.toLowerCase());
@@ -258,6 +281,32 @@ const accountOptions = computed(() => senderAccounts.value.map(account => ({
   disabled: !isMailboxDomainEnabled(account.email, userStore.user?.domainList, settingStore.settings?.domainList),
 })))
 const senderDomainDisabled = computed(() => !isMailboxDomainEnabled(form.sendEmail, userStore.user?.domainList, settingStore.settings?.domainList))
+const savingDefaultSender = ref(false);
+const canSetDefaultSender = computed(() => import.meta.env.MODE !== 'pages' && !form.draftId && !form.sendType
+  && Number(form.accountId) > 0 && !senderDomainDisabled.value);
+const isDefaultSender = computed(() => {
+  const preferred = userStore.user.defaultSendAccount;
+  return Boolean(preferred?.isDefaultSend) && Number(preferred.accountId) === Number(form.accountId);
+});
+
+async function saveCurrentDefaultSender() {
+  if (!canSetDefaultSender.value || isDefaultSender.value || savingDefaultSender.value) return;
+  const owner = userStore.user.userId;
+  const accountId = form.accountId;
+  const account = findComposeAccount(accountOptions.value, { accountId });
+  if (!account) return;
+  savingDefaultSender.value = true;
+  try {
+    await accountSetDefaultSend(accountId);
+    if (userStore.user.userId !== owner) return;
+    userStore.user.defaultSendAccount = { ...account, userId: owner, isDefaultSend: 1 };
+    ElMessage.success(t('mailRecovery.defaultSenderSaved'));
+  } catch {
+    // The request layer displays the failure and leaves the selected sender in place.
+  } finally {
+    savingDefaultSender.value = false;
+  }
+}
 
 function onSendAccountChange(val) {
   const selected = accountOptions.value.find(item => item.accountId === val);
@@ -270,6 +319,7 @@ function onSendAccountChange(val) {
 }
 const contactsTabRef = ref({})
 const showContacts = ref(false)
+const showSavedAttachments = ref(false)
 const showCcBcc = ref(false)
 const mySelect = ref()
 let selectStatus = false
@@ -405,6 +455,12 @@ function clearContent() {
 
 function delAtt(index) {
   form.attachments.splice(index, 1);
+}
+
+function addSavedAttachment(file) {
+  if (!show.value || !showSavedAttachments.value || Number(file.userId) !== Number(userStore.user.userId)) return;
+  if (form.attachments.some(item => item.savedAttachmentId === file.id)) return;
+  form.attachments.push({ savedAttachmentId: file.id, filename: file.filename, size: file.size, contentType: file.contentType });
 }
 
 function chooseFile() {
@@ -868,20 +924,29 @@ async function open(targetAccountOrOptions, loadToken = null) {
     form.receiveEmail = [...target.receiveEmail];
     target = target.targetAccount;
   }
-  if ((!target || !target.email) && !form.draftId && !['reply', 'forward'].includes(form.sendType)) {
+  if ((!target || !target.email) && !form.draftId && !form.sendType && !show.value) {
     const owner = userStore.user.userId;
     let preferred = userStore.user.defaultSendAccount;
-    if (preferred === undefined) {
-      try { preferred = await accountGetDefaultSend(); }
-      catch { preferred = null; }
-      if (owner !== userStore.user.userId || !composeLoad.isCurrent(loadToken) || !canOpenComposer()) return false;
-      if (preferred && Number(preferred.userId) !== Number(owner)) preferred = null;
-      userStore.user.defaultSendAccount = preferred;
+    let profile;
+    try {
+      preferred = await accountGetDefaultSend();
+      if (preferred?.email && Number(preferred.userId) === Number(owner)
+          && !isMailboxDomainEnabled(preferred.email, userStore.user.domainList, settingStore.settings?.domainList)) {
+        profile = await loginUserInfo();
+      }
+    }
+    catch { /* Retain the last verified default while the request is unavailable. */ }
+    if (owner !== userStore.user.userId || !composeLoad.isCurrent(loadToken) || !canOpenComposer()) return false;
+    if (profile && Number(profile.userId) === Number(owner)) {
+      userStore.user.accountList = profile.accountList;
+      userStore.user.domainList = profile.domainList;
     }
     if (preferred && Number(preferred.userId) !== Number(owner)) preferred = null;
-    const preferredOption = accountOptions.value.find(account =>
+    userStore.user.defaultSendAccount = preferred;
+    target = accountOptions.value.find(account =>
       String(account.accountId) === String(preferred?.accountId) && !account.disabled);
-    if (preferredOption) target = preferredOption;
+  } else if ((!target || !target.email) && !form.draftId && !form.sendType) {
+    target = findComposeAccount(accountOptions.value, { accountId: form.accountId });
   }
   if (!target || !target.email) {
     const available = accountOptions.value.filter(account => !account.disabled);
@@ -938,6 +1003,7 @@ async function openDraft(draft) {
 }
 
 const handleKeyDown = (event) => {
+  if (showSavedAttachments.value || event.target?.closest?.('.saved-attachments-dialog')) return;
   if (event.key === 'Escape' && show.value && !isMinimized.value) {
     close()
   }
@@ -963,6 +1029,10 @@ function handleBeforeUnload(event) {
 
 let unregisterRouterGuard = null;
 
+watch(show, visible => {
+  if (!visible) showSavedAttachments.value = false;
+});
+
 watch(() => db.value, () => {
   if (pendingSend) {
     clearTimeout(pendingSend.timer);
@@ -973,6 +1043,7 @@ watch(() => db.value, () => {
   show.value = false;
   isMinimized.value = false;
   showContacts.value = false;
+  showSavedAttachments.value = false;
   resetForm();
 }, {flush: 'sync'});
 

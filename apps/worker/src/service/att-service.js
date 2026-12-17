@@ -1,6 +1,6 @@
 import orm from '../entity/orm';
 import { att } from '../entity/att';
-import { and, eq, inArray, desc } from 'drizzle-orm';
+import { and, eq, inArray, desc, ne } from 'drizzle-orm';
 import r2Service from './r2-service';
 import constant from '../const/constant';
 import fileUtils from '../utils/file-utils';
@@ -278,7 +278,7 @@ const attService = {
 		if (!keys || keys.length === 0) {
 			return []
 		}
-		const conditions = [inArray(att.key, keys)];
+		const conditions = [inArray(att.key, keys), ne(att.type, attConst.type.SAVED)];
 		if (userId) conditions.push(eq(att.userId, userId));
 		return orm(c).select().from(att).where(and(...conditions)).orderBy(desc(att.attId)).groupBy(att.key).all();
 	},
@@ -287,6 +287,7 @@ const attService = {
 		return orm(c).select().from(att).where(and(
 			eq(att.key, key),
 			eq(att.userId, userId),
+			ne(att.type, attConst.type.SAVED),
 		)).orderBy(desc(att.attId)).get();
 	}
 };

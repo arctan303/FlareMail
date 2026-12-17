@@ -13,6 +13,7 @@ import emailUtils from '../utils/email-utils';
 import { isConfirmationUpgradePending } from '../service/confirmation-policy-service';
 
 const APPLICATION_TABLES = [
+	'cli_token',
 	'mail_delivery_config',
 	'mail_delivery_event',
 	'webhook_config',
@@ -39,6 +40,7 @@ const APPLICATION_TABLES = [
 ];
 
 const USER_OWNED_TABLES = [
+	'cli_token',
 	'mail_delivery_event',
 	'webhook_config',
 	'webhook_delivery',
@@ -53,6 +55,7 @@ const USER_OWNED_TABLES = [
 ];
 
 const BOOTSTRAP_SCHEMA_TABLES = [
+	'cli_token',
 	'mail_delivery_event',
 	'mail_delivery_config',
 	'webhook_delivery',
@@ -148,10 +151,11 @@ const dbInit = {
 		const v327Applied = await migrations.v3_27Applied(c);
 		const v328Applied = await migrations.v3_28Applied(c);
 		const v329Applied = await migrations.v3_29Applied(c);
+		const v330Applied = await migrations.v3_30Applied(c);
 		const legacyModernApplied = v308Applied && v309Applied && v310Applied && v311Applied
 			&& v312Applied && v314Applied && v315Applied && v316Applied && v317Applied && v318Applied;
 
-		if (legacyModernApplied && v319Applied && v320Applied && v321Applied && v322Applied && v323Applied && v324Applied && v325Applied && v326Applied && v327Applied && v328Applied && v329Applied) {
+		if (legacyModernApplied && v319Applied && v320Applied && v321Applied && v322Applied && v323Applied && v324Applied && v325Applied && v326Applied && v327Applied && v328Applied && v329Applied && v330Applied) {
 			await settingService.refresh(c);
 			return;
 		}
@@ -181,6 +185,7 @@ const dbInit = {
 			if (!v327Applied) await migrations.v3_27DB(c);
 			if (!v328Applied) await migrations.v3_28DB(c);
 			if (!v329Applied) await migrations.v3_29DB(c);
+			if (!v330Applied) await migrations.v3_30DB(c);
 			await settingService.refresh(c);
 			return;
 		}
@@ -228,6 +233,7 @@ const dbInit = {
 		await migrations.v3_27DB(c);
 		await migrations.v3_28DB(c);
 		await migrations.v3_29DB(c);
+		await migrations.v3_30DB(c);
 
 		await settingService.refresh(c);
 	},
@@ -323,19 +329,21 @@ const dbInit = {
 			this.v3_27Applied(c),
 			this.v3_28Applied(c),
 			this.v3_29Applied(c),
+			this.v3_30Applied(c),
 		]);
 
 		return {
 			current: applied.every(Boolean),
 			// Validate every supported core migration, not just MAX(version).
-			compatible: applied.slice(0, -7).every(Boolean)
-				&& (applied.at(-7) || await isConfirmationUpgradePending(c))
-				&& (applied.at(-6) || await isMailProviderUpgradePending(c))
-				&& (applied.at(-5) || await this.v3_25UpgradePending(c))
-				&& (applied.at(-4) || await this.v3_26UpgradePending(c))
-				&& (applied.at(-3) || await this.v3_27UpgradePending(c))
-				&& (applied.at(-2) || await this.v3_28UpgradePending(c))
-				&& (applied.at(-1) || await this.v3_29UpgradePending(c)),
+			compatible: applied.slice(0, -8).every(Boolean)
+				&& (applied.at(-8) || await isConfirmationUpgradePending(c))
+				&& (applied.at(-7) || await isMailProviderUpgradePending(c))
+				&& (applied.at(-6) || await this.v3_25UpgradePending(c))
+				&& (applied.at(-5) || await this.v3_26UpgradePending(c))
+				&& (applied.at(-4) || await this.v3_27UpgradePending(c))
+				&& (applied.at(-3) || await this.v3_28UpgradePending(c))
+				&& (applied.at(-2) || await this.v3_29UpgradePending(c))
+				&& (applied.at(-1) || await this.v3_30UpgradePending(c)),
 			upgradeSupported: true
 		};
 	},
@@ -358,7 +366,8 @@ const dbInit = {
 			|| message.includes('existing google')
 			|| message.includes('reply-to migration requires manual recovery')
 			|| message.includes('session epoch migration requires manual recovery')
-			|| message.includes('webhook migration requires manual recovery');
+			|| message.includes('webhook migration requires manual recovery')
+			|| message.includes('cli token migration requires manual recovery');
 	},
 
 	async findApplicationTable(c) {

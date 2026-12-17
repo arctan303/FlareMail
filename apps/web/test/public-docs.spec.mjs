@@ -42,10 +42,12 @@ test('sitemap and robots expose documents and rendering assets, while leaving ex
     assert.equal(new Set(urls.map(url => url.href)).size, urls.length);
     assert.ok(urls.every(url => url.origin === origin && /^\/docs\/(zh|en)\//.test(url.pathname) && !url.search && !url.hash));
     assert.ok(!sitemap.includes('/inbox') && !sitemap.includes('?instance=') && !sitemap.includes('pages.dev'));
-    assert.match(output.get('robots.txt'), /Allow: \/docs\//);
-    assert.match(output.get('robots.txt'), /Allow: \/assets\//);
-    assert.match(output.get('robots.txt'), /Disallow: \/\n/);
-    assert.ok(output.get('robots.txt').includes('Sitemap: ' + origin + '/sitemap.xml'));
+    const directives = output.get('robots.txt').trim().split(/\n+/).map(line => line.split(/:\s(.*)/s).slice(0, 2));
+    assert.deepEqual(directives.filter(([name]) => name === 'User-agent'), [['User-agent', '*']]);
+    assert.deepEqual(directives.filter(([name]) => name === 'Content-Signal'), [['Content-Signal', 'search=yes, ai-input=yes, ai-train=no']]);
+    assert.deepEqual(directives.filter(([name]) => name === 'Allow'), [['Allow', '/docs/'], ['Allow', '/assets/'], ['Allow', '/mail-pwa-512.png'], ['Allow', '/sitemap.xml']]);
+    assert.deepEqual(directives.filter(([name]) => name === 'Disallow'), [['Disallow', '/']]);
+    assert.deepEqual(directives.filter(([name]) => name === 'Sitemap'), [['Sitemap', origin + '/sitemap.xml']]);
     assert.ok(output.get('docs/en/cli.html').includes('property="og:url" content="' + origin + '/docs/en/cli"'));
     assert.equal(DEFAULT_PUBLIC_ORIGIN, CLI_DOCS_SITE);
 });

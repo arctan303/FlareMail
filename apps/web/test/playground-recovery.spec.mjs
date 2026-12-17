@@ -38,6 +38,30 @@ test('preview restores aliases independently and updates the default sender safe
   assert.equal((await api.handle('GET', '/account/getDefaultSend')).accountId, 2);
 });
 
+test('preview reuses one saved file across sends and preserves sent attachments after removal', async () => {
+  const api = createPlaygroundApi('en');
+  const path = '/my/saved-attachments';
+  await assert.rejects(api.handle('GET', path, {}, { ownerId: 2 }), error => error.code === 409);
+  const file = await api.handle('POST', path, { ownerId: 1, filename: 'resume.txt', contentType: 'text/plain', content: 'Y3Y=' });
+  assert.deepEqual((await api.handle('GET', path, {}, { ownerId: 1 })).items, [file]);
+  assert.equal(file.size, 2);
+  const payload = { accountId: 2, receiveEmail: ['person@example.net'], subject: 'Application', content: '<p>See attached.</p>' };
+  const sent = [];
+  for (const requestId of ['demo-reuse-first', 'demo-reuse-second']) {
+    const [message] = await api.handle('POST', '/email/send', { ...payload, requestId, attachments: [{ savedAttachmentId: file.id }] });
+    sent.push(message);
+  }
+  await api.handle('DELETE', `${path}/${file.id}`);
+  assert.deepEqual((await api.handle('GET', path)).items, []);
+  for (const message of sent) {
+    const [attachment] = message.attachments;
+    assert.equal(attachment.filename, file.filename);
+    assert.equal(await (await fetch(api.attachmentUrl(attachment.key))).text(), 'cv');
+  }
+  await assert.rejects(api.handle('POST', '/email/send', { ...payload, attachments: [{ savedAttachmentId: file.id }] }), error => error.code === 404);
+  api.dispose();
+});
+
 test('preview empty Trash processes a stable snapshot in bounded chunks and preserves later deletions', async () => {
   const api = createPlaygroundApi('en');
   const selected = api.state.emails.slice(0, 41).map(row => row.emailId);

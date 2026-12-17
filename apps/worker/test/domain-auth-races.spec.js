@@ -56,6 +56,7 @@ async function migrate(f, target = f.migratedEmail) {
 		env.db.prepare('UPDATE account SET email=? WHERE user_id=? AND email IN (?,?)')
 			.bind(target, f.userId, f.email, f.migratedEmail),
 		env.db.prepare('DELETE FROM oauth_authorization_code WHERE user_id=?').bind(f.userId),
+		env.db.prepare('DELETE FROM cli_token WHERE user_id=?').bind(f.userId),
 	]);
 }
 async function genToken(session) {

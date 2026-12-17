@@ -1,4 +1,5 @@
 import BizError from '../error/biz-error';
+import cliTokenService from './cli-token-service';
 import { managedDomains } from '../utils/managed-domain-utils';
 import cryptoUtils from '../utils/crypto-utils';
 import KvConst from '../const/kv-const';
@@ -182,6 +183,11 @@ const managedDomainService = {
 			statements.push(db.prepare(`UPDATE webhook_delivery SET status='cancelled',error='configuration_changed',updated_at=?,lease_token='',lease_until=0
 				WHERE account_id IN (${sourceAccounts}) AND status IN ('pending','sending')`).bind(Date.now(),domain));
 			statements.push(db.prepare(`UPDATE webhook_config SET revision=revision+1,updated_at=? WHERE account_id IN (${sourceAccounts})`).bind(Date.now(),domain));
+			if (await cliTokenService.isReady(c)) {
+				statements.push(db.prepare(`DELETE FROM cli_token WHERE user_id IN (
+					SELECT user_id FROM user WHERE ${domainOf('email')}=? COLLATE NOCASE
+				)`).bind(domain));
+			}
 			userResultIndex = statements.length;
 			statements.push(db.prepare(`UPDATE user SET email=substr(email,1,instr(email,'@')) || ?,cli_token='',
 				session_epoch=session_epoch+1,preserved_session_hash='' WHERE ${domainOf('email')}=? COLLATE NOCASE RETURNING user_id AS userId`).bind(targetDomain,domain));
