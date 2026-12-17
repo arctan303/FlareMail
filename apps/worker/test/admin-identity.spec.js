@@ -219,8 +219,10 @@ describe.sequential('persisted administrator identity', () => {
 		const retryEmail = 'admin-retry@example.com';
 		const cliToken = 'phase29-cli-token';
 		await env.db.prepare('INSERT INTO account(email, user_id) VALUES (?, ?)').bind(retryEmail, admin.userId).run();
-		await env.db.prepare('UPDATE user SET cli_token = ? WHERE user_id = ?')
-			.bind(`sha256$${await cryptoUtils.hashSecret(cliToken)}`, admin.userId).run();
+		await env.db.prepare(`INSERT INTO cli_token(token_id, user_id, name, token_hash, scopes, created_at)
+			VALUES (?, ?, ?, ?, ?, ?)`)
+			.bind('ct_phase29', admin.userId, 'Phase 29', `sha256$${await cryptoUtils.hashSecret(cliToken)}`,
+				JSON.stringify(['mail:read', 'mail:send', 'mail:modify', 'webhook:manage']), Date.now()).run();
 		const cliEnv = { ...env, EMAIL_RATE_LIMITER: { limit: async () => ({ success: true }) } };
 		expect((await request('/api/cli/accounts', { headers: { Authorization: `Bearer ${cliToken}` } }, cliEnv)).status).toBe(200);
 
@@ -253,6 +255,8 @@ describe.sequential('persisted administrator identity', () => {
 			.toEqual({ email: retryEmail, cliToken: '' });
 		expect((await login(admin.email, ADMIN_PASSWORD)).response.status).toBe(401);
 		expect((await request('/api/cli/accounts', { headers: { Authorization: `Bearer ${cliToken}` } }, cliEnv)).status).toBe(401);
+		expect(await env.db.prepare('SELECT COUNT(*) AS total FROM cli_token WHERE user_id = ?').bind(admin.userId).first())
+			.toEqual({ total: 0 });
 
 		const recoveryLogin = await login(retryEmail, ADMIN_PASSWORD);
 		const replay = await request('/api/admin/migrate-primary-email', {

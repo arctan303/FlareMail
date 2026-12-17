@@ -26,3 +26,29 @@ test('unknown prompt locales fall back to English', () => {
   assert.match(prompt, /You are a professional email management assistant/)
   assert.doesNotMatch(prompt, /[\u4e00-\u9fff]/)
 })
+
+test('both prompts describe token scopes, 403 handling and the unread toggle', () => {
+  const en = buildCliAgentPrompt('en', { token: '<TOKEN>' })
+  const zh = buildCliAgentPrompt('zh', { token: '<TOKEN>' })
+  for (const prompt of [en, zh]) {
+    for (const scope of ['mail:read', 'mail:send', 'mail:modify', 'webhook:manage']) {
+      assert.ok(prompt.includes(scope), scope)
+    }
+    assert.match(prompt, /403/)
+    assert.match(prompt, /unread/)
+  }
+  assert.match(en, /403 means the token lacks the scope/)
+  assert.match(zh, /403 表示当前 Token 缺少该接口所需的权限范围/)
+})
+
+test('both prompts cover the mailbox overview, filters and MCP endpoint', () => {
+  const vars = { token: '<TOKEN>', apiBaseUrl: 'https://mail.example.com/api' }
+  const en = buildCliAgentPrompt('en', vars)
+  const zh = buildCliAgentPrompt('zh', vars)
+  for (const prompt of [en, zh]) {
+    for (const term of ['/cli/overview', 'defaultSendAccountId', 'hasAtt', 'https://mail.example.com/api/mcp', 'mailbox_overview', 'mark_email_read', '-32003']) {
+      assert.ok(prompt.includes(term), term)
+    }
+    assert.ok(!prompt.includes('/api/api/mcp'))
+  }
+})

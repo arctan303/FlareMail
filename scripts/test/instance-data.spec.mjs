@@ -22,6 +22,7 @@ CREATE TABLE installation_state(id INTEGER PRIMARY KEY,status TEXT,revision INTE
 CREATE TABLE installation_guard(valid INTEGER CHECK(valid=1));
 CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY);
 CREATE TABLE oauth_authorization_code(code_hash TEXT);
+CREATE TABLE cli_token(token_id TEXT PRIMARY KEY,user_id INTEGER,name TEXT,scopes TEXT);
 CREATE TABLE verify_record(token TEXT);
 CREATE TABLE admin_confirmation(token TEXT);
 CREATE TABLE session_revocation(session_hash TEXT);
@@ -40,6 +41,7 @@ INSERT INTO managed_domain VALUES('disabled.test',0);
 INSERT INTO installation_state VALUES(1,'installed',80);
 INSERT INTO schema_migrations VALUES(328);
 INSERT INTO oauth_authorization_code VALUES('old-code');
+INSERT INTO cli_token VALUES('ct_old',9,'legacy','["mail:read"]');
 INSERT INTO verify_record VALUES('old-code');
 INSERT INTO admin_confirmation VALUES('old-confirmation');
 INSERT INTO session_revocation VALUES('old-revocation');
@@ -167,7 +169,7 @@ test('restoring an empty instance preserves IDs, disabled domains and data and r
         assert.equal(db.prepare('SELECT email_id FROM email').get().email_id, 100);
         assert.equal(db.prepare('SELECT seq FROM sqlite_sequence WHERE name=?').get('email').seq, 500);
         assert.equal(db.prepare('SELECT enabled FROM managed_domain').get().enabled, 0);
-        for (const table of ['oauth_authorization_code', 'verify_record', 'admin_confirmation', 'session_revocation']) assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table}`).get().n, 0);
+        for (const table of ['cli_token', 'oauth_authorization_code', 'verify_record', 'admin_confirmation', 'session_revocation']) assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table}`).get().n, 0);
         assert.equal(db.prepare("SELECT status FROM webhook_delivery WHERE event_id='pending-event'").get().status, 'cancelled');
         assert.equal(db.prepare("SELECT status FROM webhook_delivery WHERE event_id='sent-event'").get().status, 'delivered');
         assert.deepEqual({...db.prepare('SELECT secret,revision FROM mail_delivery_config').get()}, {secret: '', revision: 4});

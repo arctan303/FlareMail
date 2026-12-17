@@ -60,6 +60,11 @@ async function removeWebhookPatch() {
   ]);
 }
 
+async function removeCliTokenPatch() {
+  await env.db.prepare('DROP TABLE IF EXISTS cli_token').run();
+  await env.db.prepare('DELETE FROM schema_migrations WHERE version = 330').run();
+}
+
 beforeAll(async () => {
   await dbInit.migrate(context());
   await markInstalled(env, ['example.com'], []);
@@ -97,8 +102,8 @@ describe.sequential('admin database schema inspection API', () => {
     const body = await res.json();
     expect(body.code).toBe(200);
     expect(body.data).toMatchObject({
-      currentVersion: { id: 329, label: 'v3.29' },
-      latestVersion: { id: 329, label: 'v3.29' },
+      currentVersion: { id: 330, label: 'v3.30' },
+      latestVersion: { id: 330, label: 'v3.30' },
       upgradeRequired: false,
       upgradeBlocking: false,
       upgradeSupported: true,
@@ -107,9 +112,9 @@ describe.sequential('admin database schema inspection API', () => {
     expect(Array.isArray(body.data.history)).toBe(true);
     expect(body.data.history.length).toBeGreaterThanOrEqual(14);
     const topPatch = body.data.history[0];
-    expect(topPatch.version).toBe(329);
-    expect(topPatch.label).toBe('v3.29');
-    expect(topPatch.descKey).toBe('schemaPatch329');
+    expect(topPatch.version).toBe(330);
+    expect(topPatch.label).toBe('v3.30');
+    expect(topPatch.descKey).toBe('schemaPatch330');
     expect(topPatch.appliedTime).toBeTruthy();
   });
 
@@ -121,6 +126,7 @@ describe.sequential('admin database schema inspection API', () => {
     const settingBefore = await env.db.prepare('SELECT * FROM setting').first();
     // Simulate a healthy 324 database: the additive Reply-To column and its marker do not exist yet.
     await removeWebhookPatch();
+    await removeCliTokenPatch();
     await env.db.batch([
       env.db.prepare('ALTER TABLE email DROP COLUMN reply_to'),
       env.db.prepare('DELETE FROM schema_migrations WHERE version = 325'),
@@ -134,7 +140,7 @@ describe.sequential('admin database schema inspection API', () => {
     expect(behindRes.status).toBe(200);
     const behindData = (await behindRes.json()).data;
     expect(behindData.currentVersion).toMatchObject({ id: 324, label: 'v3.24' });
-    expect(behindData.latestVersion).toMatchObject({ id: 329, label: 'v3.29' });
+    expect(behindData.latestVersion).toMatchObject({ id: 330, label: 'v3.30' });
     expect(behindData.upgradeRequired).toBe(true);
     expect(behindData.upgradeBlocking).toBe(false);
     expect(behindData.pendingPatches).toEqual([
@@ -143,6 +149,7 @@ describe.sequential('admin database schema inspection API', () => {
       expect.objectContaining({ version: 327, label: 'v3.27', descKey: 'schemaPatch327' }),
       expect.objectContaining({ version: 328, label: 'v3.28', descKey: 'schemaPatch328' }),
       expect.objectContaining({ version: 329, label: 'v3.29', descKey: 'schemaPatch329' }),
+      expect.objectContaining({ version: 330, label: 'v3.30', descKey: 'schemaPatch330' }),
     ]);
     expect((await login(ADMIN))).toBeTruthy();
 
@@ -154,8 +161,8 @@ describe.sequential('admin database schema inspection API', () => {
     const afterRes = await api('/admin/schema', { cookie: adminCookie });
     expect(afterRes.status).toBe(200);
     const afterData = (await afterRes.json()).data;
-    expect(afterData.currentVersion).toMatchObject({ id: 329, label: 'v3.29' });
-    expect(afterData.latestVersion).toMatchObject({ id: 329, label: 'v3.29' });
+    expect(afterData.currentVersion).toMatchObject({ id: 330, label: 'v3.30' });
+    expect(afterData.latestVersion).toMatchObject({ id: 330, label: 'v3.30' });
     expect(afterData.upgradeRequired).toBe(false);
     expect(afterData.pendingPatches).toEqual([]);
     const replyToColumn = (await env.db.prepare("PRAGMA table_info('email')").all()).results.find(column => column.name === 'reply_to');
@@ -172,6 +179,7 @@ describe.sequential('admin database schema inspection API', () => {
   it('keeps a 323 database usable and upgrades the additive patches to current', async () => {
     const adminCookie = await login(ADMIN);
     await removeWebhookPatch();
+    await removeCliTokenPatch();
     await env.db.batch([
       env.db.prepare('ALTER TABLE email DROP COLUMN reply_to'),
       env.db.prepare('DELETE FROM schema_migrations WHERE version = 325'),
@@ -187,7 +195,7 @@ describe.sequential('admin database schema inspection API', () => {
     expect(behind.status).toBe(200);
     const behindData = (await behind.json()).data;
     expect(behindData.currentVersion).toMatchObject({ id: 323, label: 'v3.23' });
-    expect(behindData.latestVersion).toMatchObject({ id: 329, label: 'v3.29' });
+    expect(behindData.latestVersion).toMatchObject({ id: 330, label: 'v3.30' });
     expect(behindData).toMatchObject({ upgradeRequired: true, upgradeBlocking: false, upgradeSupported: true });
     expect(behindData.pendingPatches).toEqual([
       expect.objectContaining({ version: 324, descKey: 'schemaPatch324' }),
@@ -196,14 +204,15 @@ describe.sequential('admin database schema inspection API', () => {
       expect.objectContaining({ version: 327, descKey: 'schemaPatch327' }),
       expect.objectContaining({ version: 328, descKey: 'schemaPatch328' }),
       expect.objectContaining({ version: 329, descKey: 'schemaPatch329' }),
+      expect.objectContaining({ version: 330, descKey: 'schemaPatch330' }),
     ]);
     expect(await login(ADMIN)).toBeTruthy();
 
     expect((await api('/admin/upgrade', { method: 'POST', cookie: adminCookie })).status).toBe(200);
     const upgraded = (await (await api('/admin/schema', { cookie: adminCookie })).json()).data;
     expect(upgraded).toMatchObject({
-      currentVersion: { id: 329, label: 'v3.29' },
-      latestVersion: { id: 329, label: 'v3.29' },
+      currentVersion: { id: 330, label: 'v3.30' },
+      latestVersion: { id: 330, label: 'v3.30' },
       upgradeRequired: false,
       upgradeBlocking: false,
     });
@@ -239,6 +248,7 @@ describe.sequential('admin database schema inspection API', () => {
     const settings = await env.db.prepare('SELECT * FROM setting').first();
     const hash = await cryptoUtils.hashSecret(adminCookie.slice(adminCookie.indexOf('=') + 1));
     await removeWebhookPatch();
+    await removeCliTokenPatch();
     await env.db.batch([
       env.db.prepare('DELETE FROM schema_migrations WHERE version = 326'),
       env.db.prepare('ALTER TABLE user DROP COLUMN session_epoch'),
@@ -247,7 +257,7 @@ describe.sequential('admin database schema inspection API', () => {
     ]);
     try {
       const schema = (await (await api('/admin/schema', { cookie: adminCookie })).json()).data;
-      expect(schema).toMatchObject({ currentVersion: { id: 325 }, latestVersion: { id: 329 }, upgradeRequired: true, upgradeBlocking: false });
+      expect(schema).toMatchObject({ currentVersion: { id: 325 }, latestVersion: { id: 330 }, upgradeRequired: true, upgradeBlocking: false });
       expect(await login(ADMIN)).toBeTruthy();
       const legacyLogout = await login(ADMIN);
       expect((await api('/logout', { method: 'DELETE', cookie: legacyLogout })).status).toBe(200);
@@ -266,6 +276,7 @@ describe.sequential('admin database schema inspection API', () => {
       expect(await env.db.prepare('SELECT email, password, salt, google_sub FROM user WHERE user_id = ?').bind(admin.userId).first()).toEqual(before);
     } finally {
       await dbInit.v3_26DB(context());
+      await dbInit.v3_30DB(context());
       await env.db.prepare("UPDATE user SET google_sub = '' WHERE user_id = ?").bind(admin.userId).run();
     }
   });

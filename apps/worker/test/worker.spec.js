@@ -383,10 +383,10 @@ describe('security regression coverage', () => {
 		});
 		expect(alias.userId).toBe(attachmentOwnerId);
 		const token = await userService.genCliToken({ env }, attachmentOwnerId);
-		const row = await env.db.prepare('SELECT cli_token AS cliToken FROM user WHERE user_id = ?')
+		const row = await env.db.prepare('SELECT token_hash AS tokenHash FROM cli_token WHERE user_id = ?')
 			.bind(attachmentOwnerId).first();
-		expect(row.cliToken).toMatch(/^sha256\$/);
-		expect(row.cliToken).not.toContain(token);
+		expect(row.tokenHash).toMatch(/^sha256\$/);
+		expect(row.tokenHash).not.toContain(token);
 		const verified = await userService.verifyCliToken({ env }, token);
 		expect(verified.userId).toBe(attachmentOwnerId);
 	});
@@ -411,6 +411,9 @@ describe('security regression coverage', () => {
 		await env.db.prepare('ALTER TABLE user ADD COLUMN webhook_status INTEGER NOT NULL DEFAULT 0').run();
 		await env.db.prepare("UPDATE user SET cli_token = 'legacy-token' WHERE email = ?")
 			.bind('session-user@example.com').run();
+		const preservedHash = 'sha256$' + 'c'.repeat(64);
+		await env.db.prepare('UPDATE user SET cli_token = ? WHERE user_id = ?')
+			.bind(preservedHash, attachmentOwnerId).run();
 		const beforeUsers = await env.db.prepare('SELECT COUNT(*) AS total FROM user').first();
 		const beforeAttachments = await env.db.prepare('SELECT COUNT(*) AS total FROM attachments').first();
 
@@ -425,7 +428,7 @@ describe('security regression coverage', () => {
 		expect(legacy.cliToken).toBe('');
 		const hashed = await env.db.prepare('SELECT cli_token AS cliToken FROM user WHERE user_id = ?')
 			.bind(attachmentOwnerId).first();
-		expect(hashed.cliToken).toMatch(/^sha256\$/);
+		expect(hashed.cliToken).toBe(preservedHash);
 		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM user').first()).total).toBe(beforeUsers.total);
 		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM attachments').first()).total).toBe(beforeAttachments.total);
 		expect(attachmentOwnerCookie).toBeTruthy();

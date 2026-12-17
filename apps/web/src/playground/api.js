@@ -324,6 +324,7 @@ export function createPlaygroundApi(locale='zh') {
         case 'DELETE /contact/delete': state.contacts=state.contacts.filter(c=>c.contactId!==Number(d.contactId));return {};
         case 'PUT /my/locale': locale=d.locale;state.users[0].locale=d.locale;return {locale:d.locale};
         case 'PUT /my/forward': Object.assign(state.users[0],d);return {};
+        case 'GET /my/cliTokens': return clone({upgradeRequired:false,limit:10,tokens:[]});
         case 'PUT /my/resetPassword': state.users[0].hasCliToken=false;return {};
         case 'POST /my/genCliToken': state.users[0].hasCliToken=true;return {token:'sample-only-'+state.nextId+++'-not-a-real-token'};
         case 'POST /my/revokeCliToken': state.users[0].hasCliToken=false;return {};

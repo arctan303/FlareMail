@@ -6,6 +6,7 @@ import { ensureMigrationTable } from './schema';
 import { webhookSchemaStatements, webhookSchemaValid } from './webhook-schema';
 import { domainSchemaStatements, domainSchemaValid } from './domain-schema';
 import { capabilitySchemaStatements, capabilitySchemaValid } from './capability-schema';
+import { cliTokenSchemaStatements, cliTokenSchemaValid } from './cli-token-schema';
 import { managedDomains } from '../utils/managed-domain-utils';
 import {
 	normalizeAllowedOrigins,
@@ -52,6 +53,18 @@ function credentialPair(first, second, label) {
 
 export const migrations = {
 	ensureMigrationTable,
+	async v3_30Applied(c) {
+		return await this.hasTable(c, 'schema_migrations') && await this.hasMigrationMarker(c, 330) && await cliTokenSchemaValid(c);
+	},
+	async v3_30UpgradePending(c) {
+		return await this.hasTable(c, 'schema_migrations') && !await this.hasMigrationMarker(c, 330) && await cliTokenSchemaValid(c, true);
+	},
+	async v3_30DB(c) {
+		if (await this.v3_30Applied(c)) return;
+		if (!await this.v3_30UpgradePending(c)) throw new Error('CLI token migration requires manual recovery.');
+		await c.env.db.batch([...cliTokenSchemaStatements(c.env.db), c.env.db.prepare('INSERT OR IGNORE INTO schema_migrations(version) VALUES (330)')]);
+		if (!await this.v3_30Applied(c)) throw new Error('CLI token migration requires manual recovery.');
+	},
 	async v3_29Applied(c) {
 		return await this.hasTable(c,'schema_migrations') && await this.hasMigrationMarker(c,329) && await capabilitySchemaValid(c);
 	},

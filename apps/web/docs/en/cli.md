@@ -1,10 +1,10 @@
 # CLI / Agent
 
-Use a personal CLI token to manage your mail from scripts or an Agent. Enter your mailbox URL above to generate full endpoint URLs and commands. Opening this page from personal settings supplies the address automatically.
+Use a personal CLI token to manage your mail from scripts or an Agent over CLI or MCP. Enter your mailbox URL above to generate full endpoint URLs and commands. Opening this page from personal settings supplies the address automatically.
 
 ## Get a token
 
-Generate a token under **Personal settings → CLI / Agent** in your real mailbox. It is shown only when generated; the server stores a hash. Rotation replaces the old token, revocation invalidates it immediately, and password changes also clear personal CLI tokens.
+Manage tokens under **Personal settings → Security & credentials → CLI & Agent** in your real mailbox. You can create multiple tokens (up to 10), each with its own name, scopes and optional expiry. A token is shown only once when created; the server stores only its hash. Each token can be revoked individually and stops working immediately.
 
 Every request, including attachment downloads, requires this header:
 
@@ -12,11 +12,37 @@ Every request, including attachment downloads, requires this header:
 Authorization: Bearer <YOUR_CLI_TOKEN>
 ```
 
+### Scopes
+
+Select at least one scope when creating a token (the default is `mail:read` only). The web UI offers Read only, Mail access and Full access presets, or you can tick scopes individually:
+
+| Scope | Allows | Endpoints |
+| --- | --- | --- |
+| `mail:read` | Read mailbox overviews, messages and attachments | `GET /cli/overview`, `GET /cli/accounts`, `/cli/emails`, `/cli/emails/:id`, `/cli/attachments/:key` |
+| `mail:send` | Send new messages and reply | `POST /cli/emails/send`, `/cli/emails/:id/reply` |
+| `mail:modify` | Mark read/unread and move to trash | `PUT /cli/emails/:id/read`, `DELETE /cli/emails/:id` |
+| `webhook:manage` | Manage incoming webhooks | All `/cli/webhooks/*` endpoints |
+
+A request that needs a scope the token lacks returns 403. An invalid, revoked or expired token returns 401. The token list shows the last-used time (updated at most about once per hour) and expiry; tokens stop working once expired.
+
+Multiple tokens are enabled after database patch v3.30 (patch 330). Before upgrading, only a single token is available (the web UI keeps generate, rotate and revoke). On upgrade, the existing token is migrated to a token named "Default" with all four scopes; its value keeps working, so existing scripts need no changes.
+
+Identity changes such as changing the password, unbinding Google, banning or deleting the account, migrating the primary mailbox or renaming a domain revoke every CLI token for that user and require creating a new one.
+
 This documentation site does not read or store tokens. Replace the placeholder locally. The experience site uses sample data and provides no real CLI API; token settings are for viewing only.
 
 ## Quick start
 
 Multiline curl examples use Bash / POSIX continuation syntax. On Windows, use Git Bash, or use curl.exe in PowerShell and put each command on one line or adapt its continuation syntax.
+
+Start with a mailbox overview, default sender and unread counts:
+
+```sh
+curl 'https://mail.example.com/api/cli/overview' \
+  -H 'Authorization: Bearer <YOUR_CLI_TOKEN>'
+```
+
+List your mailboxes:
 
 ```sh
 curl 'https://mail.example.com/api/cli/accounts' \
@@ -34,18 +60,46 @@ curl 'https://mail.example.com/api/cli/emails?page=1&size=20&type=0&accountId=1'
 
 These endpoints only access the token owner's data. Replace `:id` with a message ID and `:key` with an attachment key.
 
-| Method | Full URL | Purpose |
-| --- | --- | --- |
-| GET | https://mail.example.com/api/cli/accounts | List mailboxes: id, email, name (up to 50) |
-| GET | https://mail.example.com/api/cli/emails | List messages |
-| GET | https://mail.example.com/api/cli/emails/:id | Plain-text body and attachment metadata |
-| GET | https://mail.example.com/api/cli/attachments/:key | Download an attachment with the same Bearer token |
-| POST | https://mail.example.com/api/cli/emails/send | Send plain-text mail with optional attachments |
-| POST | https://mail.example.com/api/cli/emails/:id/reply | Reply with quoted history and optional attachments |
-| PUT | https://mail.example.com/api/cli/emails/:id/read | Mark as read |
-| DELETE | https://mail.example.com/api/cli/emails/:id | Delete a message |
+| Method | Full URL | Scope | Purpose |
+| --- | --- | --- | --- |
+| GET | https://mail.example.com/api/cli/accounts | `mail:read` | List mailboxes: id, email, name (up to 50) |
+| GET | https://mail.example.com/api/cli/overview | `mail:read` | Send quota, default sender and per-mailbox status/unread counts |
+| GET | https://mail.example.com/api/cli/emails | `mail:read` | List messages |
+| GET | https://mail.example.com/api/cli/emails/:id | `mail:read` | Plain-text body and attachment metadata |
+| GET | https://mail.example.com/api/cli/attachments/:key | `mail:read` | Download an attachment with the same Bearer token |
+| POST | https://mail.example.com/api/cli/emails/send | `mail:send` | Send plain-text mail with optional attachments |
+| POST | https://mail.example.com/api/cli/emails/:id/reply | `mail:send` | Reply with quoted history and optional attachments |
+| PUT | https://mail.example.com/api/cli/emails/:id/read | `mail:modify` | Mark as read; optional JSON body `{"unread":true}` marks it unread |
+| DELETE | https://mail.example.com/api/cli/emails/:id | `mail:modify` | Move to trash (soft delete) |
+
+All `/cli/webhooks/*` endpoints require `webhook:manage`; see Incoming mail webhooks below.
 
 Default rate limits are shared per user: queries, reads, marking and deletion use EMAIL_RATE_LIMITER (60/minute); sending and replies use SEND_RATE_LIMITER (10/minute). Related Web operations count toward the same limits. Actual limits depend on instance bindings; without them the application uses fallback limiting. These are not independent quotas per endpoint.
+
+## Mailbox overview
+
+`GET /cli/overview` returns the user's send quota, effective default sender and every non-deleted mailbox in one response. Use it to see how many mailboxes exist and how many unread messages each holds before choosing which mailbox to query.
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "email": "owner@example.com",
+    "sendCount": 3,
+    "sendLimit": 50,
+    "defaultSendAccountId": 2,
+    "accounts": [
+      {"id": 1, "email": "owner@example.com", "name": "Owner", "isDefaultSend": false, "isPrimary": true, "domainEnabled": true, "unreadCount": 4},
+      {"id": 2, "email": "work@example.com", "name": "Work", "isDefaultSend": true, "isPrimary": false, "domainEnabled": true, "unreadCount": 1}
+    ]
+  }
+}
+```
+
+`email` is the login address; `sendCount`/`sendLimit` are today's usage and limit; `defaultSendAccountId` is the mailbox actually used when `accountId` is omitted (null when no mailbox can send).
+
+Each mailbox has `id`, `email`, `name`, `isDefaultSend`, `isPrimary`, `domainEnabled` and `unreadCount`. `isDefaultSend` marks the effective default sender above rather than the stored flag; `isPrimary` marks the login mailbox; `domainEnabled` says whether the domain can send; `unreadCount` is the inbox unread count. `GET /cli/accounts` keeps its existing minimal `id`, `email`, `name` fields.
 
 ## List messages
 
@@ -57,9 +111,10 @@ Default rate limits are shared per user: queries, reads, marking and deletion us
 | accountId | Optional positive integer; filters one of your mailboxes. Omit to query all your mailboxes |
 | q | Search subject, sender, recipient, sender name, text body and HTML source; at most 48 UTF-8 bytes. No attachment or semantic search; tags/entities affect matching |
 | unread | Optional: true for unread, false for read; omit for both |
+| hasAtt | Optional: true for messages with attachments, false for messages without; omit for both. Uses active regular attachments (type=0, status=0), matching the web `has_att` filter |
 | afterId | Optional nonnegative integer; return IDs greater than the cursor in ascending order |
 
-JSON responses use a `code`, `message`, `data` envelope. Example:
+Lists and details include `accountId` and `mailbox` (the owning mailbox address); historical mail keeps its mailbox address even if that mailbox was removed from the account list. JSON responses use a `code`, `message`, `data` envelope. Example:
 
 ```json
 {
@@ -67,7 +122,7 @@ JSON responses use a `code`, `message`, `data` envelope. Example:
   "message": "success",
   "data": {
     "total": 1, "page": 1, "size": 20,
-    "list": [{"id": 1001, "from": "Sender <sender@example.com>", "to": "user@example.com", "subject": "Hello", "date": "2026-09-17 12:00:00", "unread": true, "hasAtt": true}]
+    "list": [{"id": 1001, "accountId": 2, "mailbox": "work@example.com", "from": "Sender <sender@example.com>", "to": "user@example.com", "subject": "Hello", "date": "2026-09-17 12:00:00", "unread": true, "hasAtt": true}]
   }
 }
 ```
@@ -78,7 +133,7 @@ For incremental recovery, start with `afterId=0&page=1`. Process a page, persist
 
 ## Incoming mail webhooks
 
-Available after database patch v3.27. No configuration means no notifications. Settings are independent per mailbox. Personal settings → Security & credentials → Mail webhooks and the CLI manage the same data; no Web setup is required first.
+Available after database patch v3.27; the calling token needs the `webhook:manage` scope. No configuration means no notifications. Settings are independent per mailbox. Personal settings → Security & credentials → Mail webhooks and the CLI manage the same data; no Web setup is required first.
 
 | Method | Path (under /api) | Purpose |
 | --- | --- | --- |
@@ -128,7 +183,7 @@ curl 'https://mail.example.com/api/cli/emails/send' \
   --data '{"to":"recipient@example.com","subject":"Hello","body":"File attached","requestId":"cli-send-20260917-0001","attachments":[{"filename":"hello.txt","content":"SGVsbG8K","contentType":"text/plain"}]}'
 ```
 
-Replies require `requestId` and can include `body` and new attachments. The server uses the original message's mailbox, falling back to the default sender rules above if that mailbox was deleted. It adds a `Re:` subject and quotes the original.
+Replies require `requestId` and can include `body` and new attachments. The server uses the original message's mailbox, falling back to the default sender rules above if that mailbox was deleted. It adds a `Re:` subject and quotes the original; no reply-sender override parameter is accepted.
 
 ```sh
 curl 'https://mail.example.com/api/cli/emails/1001/reply' \
@@ -143,6 +198,23 @@ Generate a new `requestId` for each send or reply, using 16–128 letters, digit
 
 status is numeric: 0 received, 1 sent, 2 delivered, 3 bounced, 4 complained, 5 delayed, 6 saving, 7 unknown recipient, 8 failed. Provider acceptance does not guarantee placement in the recipient’s inbox; also inspect warning and actual receipt.
 
+## MCP
+
+The same CLI token also works over MCP at `POST https://mail.example.com/api/mcp` with the same `Authorization: Bearer <YOUR_CLI_TOKEN>` header. The server is a stateless Streamable HTTP JSON-RPC 2.0 thin adapter: it creates no sessions and sends no SSE stream; `GET`/`DELETE` return 405 and notifications (without an `id`) return 202. Tools share CLI scopes and rate limits.
+
+| Tool | Scope | Arguments |
+| --- | --- | --- |
+| `mailbox_overview` | `mail:read` | None; returns the same data as `GET /cli/overview` |
+| `list_emails` | `mail:read` | `accountId`, `type`, `unread`, `q`, `afterId`, `page`, `size`, `hasAtt` with the same semantics as `GET /cli/emails` |
+| `read_email` | `mail:read` | `emailId`; returns body, attachment metadata and ownership without changing read state |
+| `mark_email_read` | `mail:modify` | `emailId` and optional `unread` (false marks read by default; true marks unread) |
+| `send_email` | `mail:send` | Required `to`, `subject`, `body`; optional `cc`, `bcc`, `accountId`, `requestId`, `attachments`. Omitting `accountId` uses the default sender; omitting `requestId` generates one |
+| `reply_email` | `mail:send` | Required `emailId`; optional `body`, `replyAll`, `cc`, `bcc`, `requestId`, `attachments`. Uses the original mailbox and accepts no reply-sender override |
+
+`tools/list` returns only tools allowed by the current token scopes; `tools/call` checks scopes again and returns JSON-RPC error `-32003` with the required scope when missing. Unknown tools or invalid argument types return `-32602`.
+
+Tool execution failures (missing message, invalid input, rate limits) return an MCP tool error: `result.isError` is true and the text content is JSON shaped like `{"error":"...","status":400}`. Attachment downloads still use `GET /cli/attachments/:key` with the same token. MCP v1 provides no delete, webhook management or mailbox management tools.
+
 ## Agent instructions
 
 Copy the English instructions below, then insert your token in your own secure environment. Addresses follow the mailbox URL above; changing the page language keeps the instructions in English by default.
@@ -155,7 +227,8 @@ Copy the English instructions below, then insert your token in your own secure e
 | --- | --- |
 | 200 | Request succeeded; inspect delivery status in data |
 | 400 | Fix invalid parameters; do not blindly resend |
-| 401 | Token is invalid or revoked; check your token |
+| 401 | Token is invalid, revoked or expired; check or create a new token |
+| 403 | The token lacks the scope required by this endpoint; check the token's scopes or use one with that scope, and do not retry |
 | 404 | Message or attachment is missing or not accessible to this user |
 | 409 | The same requestId is processing or its result is uncertain; wait, check sent mail and retry with the original value rather than blindly generating a new one |
 | 429 | Rate limit reached; wait with backoff before retrying |

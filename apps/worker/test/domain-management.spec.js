@@ -109,13 +109,14 @@ describe.sequential('domain lifecycle and identity migration',()=>{
 		const mail=await env.db.prepare("INSERT INTO email(user_id,account_id,to_email,send_email,subject,content,text) VALUES (?,?,'person@old.test','outside@outside.test','original','<p>old.test</p>','old.test') RETURNING email_id AS id").bind(member.userId,member.accountId).first();
 		await env.db.prepare("INSERT INTO attachments(user_id,account_id,email_id,key,filename) VALUES (?,?,?,'fixture-object','saved.txt')").bind(member.userId,member.accountId,mail.id).run();
 		await env.db.prepare('INSERT INTO star(user_id,email_id) VALUES (?,?)').bind(member.userId,mail.id).run();
-		const cli='fixture-domain-token';await env.db.prepare('UPDATE user SET cli_token=? WHERE user_id=?').bind('sha256$'+await cryptoUtils.hashSecret(cli),member.userId).run();
+		const cli='fixture-domain-token';await env.db.prepare('INSERT INTO cli_token(token_id,user_id,name,token_hash,scopes,created_at) VALUES (?,?,?,?,?,?)').bind('ct_domain_rename',member.userId,'Domain rename fixture','sha256$'+await cryptoUtils.hashSecret(cli),JSON.stringify(['mail:read','mail:send','mail:modify','webhook:manage']),Date.now()).run();
 		await env.db.prepare(`INSERT INTO webhook_config(account_id,user_id,url,secret,enabled,mode,updated_at) VALUES (?,?,'https://callback.test/hook','secret-value',1,'all',1)`).bind(member.accountId,member.userId).run();
 		await env.db.prepare(`INSERT INTO webhook_delivery(event_id,account_id,user_id,email_id,mailbox,event_type,revision,next_at,created_at,updated_at) VALUES ('event',?,?,?,'person@old.test','email.received',1,1,1,1)`).bind(member.accountId,member.userId,mail.id).run();
 		await env.db.prepare(`UPDATE setting SET resend_tokens='{"old.test":"old-private-key","new.test":"target-private-key"}'`).run();
 		const result=await perform('rename',{targetDomain:'Renamed.TEST'});
 		expect(result).toMatchObject({migratedAccountCount:2,migratedUserCount:1,reauthRequired:false});
 		expect(await env.db.prepare('SELECT email,cli_token AS token FROM user WHERE user_id=?').bind(member.userId).first()).toEqual({email:'person@renamed.test',token:''});
+		expect(await env.db.prepare('SELECT COUNT(*) AS n FROM cli_token WHERE user_id=?').bind(member.userId).first()).toEqual({n:0});
 		expect(await env.db.prepare('SELECT email,is_del FROM account WHERE account_id=?').bind(alias.id).first()).toEqual({email:'archived@renamed.test',is_del:1});
 		expect(await env.db.prepare('SELECT user_id,account_id,to_email,content FROM email WHERE email_id=?').bind(mail.id).first()).toEqual({user_id:member.userId,account_id:member.accountId,to_email:'person@old.test',content:'<p>old.test</p>'});
 		expect(await env.db.prepare("SELECT key FROM attachments WHERE user_id=? AND account_id=? AND email_id=?").bind(member.userId,member.accountId,mail.id).first()).toEqual({key:'fixture-object'});

@@ -16,6 +16,7 @@ import '../api/saved-attachment-api';
 import '../api/my-api';
 import '../api/init-api';
 import '../api/cli-api';
+import '../api/mcp-api';
 import '../api/webhook-api';
 import '../api/unmatched-api';
 import '../api/oauth-api';

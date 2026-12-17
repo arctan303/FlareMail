@@ -195,7 +195,7 @@ describe.sequential('selectable Cloudflare sending', () => {
     expect(e.email.send.mock.calls[0][0].to).toEqual([ADMIN,'friend@outside.test']);
   });
   it('delivers CLI attachments through the selected Cloudflare provider', async () => {
-    const token='cf-cli-fixture-token'; await env.db.prepare('UPDATE user SET cli_token = ? WHERE user_id = ?').bind('sha256$' + await cryptoUtils.hashSecret(token),memberId).run();
+    const token='cf-cli-fixture-token'; await env.db.prepare(`INSERT INTO cli_token(token_id,user_id,name,token_hash,scopes,created_at) VALUES (?,?,?,?,?,?)`).bind('ct_cf_fixture',memberId,'Cloudflare fixture','sha256$' + await cryptoUtils.hashSecret(token),JSON.stringify(['mail:read','mail:send','mail:modify','webhook:manage']),Date.now()).run();
     await select('cloudflare'); const e=cf();
     const attachment = { filename: 'document.txt', content: 'ZmlsZQ==', contentType: 'text/plain' };
     const r=await api('/cli/emails/send',{method:'POST',token,body:{accountId,to:'friend@outside.test',subject:'CLI provider',body:'CLI <b>literal</b> **markdown**',requestId:'cf_cli_fixture_send01',attachments:[attachment]}},e);

@@ -79,6 +79,13 @@ const en = {
 	savedAttachmentNeedsUpgrade: 'Apply database upgrade 329 before using saved attachments.',
 	savedAttachmentOwnerChanged: 'The signed-in account changed. Reopen saved attachments and try again.',
 	savedAttachmentNotFound: 'The saved attachment is unavailable. Remove it from this message or select another file.',
+	cliTokenDefaultName: 'Default',
+	cliTokenUpgradeRequired: 'Apply database upgrade 330 to manage multiple CLI tokens.',
+	cliTokenNameInvalid: 'Token name must be between 1 and 64 characters.',
+	cliTokenScopesInvalid: 'CLI token scopes are invalid.',
+	cliTokenExpiryInvalid: 'CLI token expiry is invalid.',
+	cliTokenLimitReached: 'Each user can create at most {{limit}} CLI tokens.',
+	cliTokenScopeDenied: 'CLI token lacks the required scope: {{scope}}',
 };
 
 export default en;

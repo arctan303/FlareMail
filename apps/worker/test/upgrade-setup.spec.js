@@ -70,15 +70,34 @@ async function login(email = ADMIN, password = PASSWORD) {
   return response.headers.get('set-cookie').split(';')[0];
 }
 
+async function cliTokenSnapshot() {
+  const table = await env.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'cli_token'").first();
+  if (table) {
+    return (await env.db.prepare(`SELECT token_id, user_id, name, token_hash, scopes, last_used_at, expires_at
+      FROM cli_token ORDER BY token_id`).all()).results;
+  }
+  const users = (await env.db.prepare("SELECT user_id, cli_token FROM user WHERE cli_token LIKE 'sha256$%' ORDER BY user_id").all()).results;
+  return users.map(row => ({
+    token_id: `legacy-${row.user_id}`,
+    user_id: row.user_id,
+    name: '',
+    token_hash: row.cli_token,
+    scopes: '["mail:read","mail:send","mail:modify","webhook:manage"]',
+    last_used_at: null,
+    expires_at: null,
+  }));
+}
+
 async function snapshot() {
   const data = {};
   for (const table of businessTables) {
     data[table] = (await env.db.prepare('SELECT * FROM ' + quote(table) + ' ORDER BY 1').all()).results;
 		// Additive patch 326 must preserve business data and initialize revocation
 		// state to these defaults. Existing wrong/null values still fail equality.
-		if (table === 'user') data[table] = data[table].map(row => ({session_epoch: 0, preserved_session_hash: '', ...row}));
+		if (table === 'user') data[table] = data[table].map(row => ({session_epoch: 0, preserved_session_hash: '', ...row, cli_token: ''}));
 		if (table === 'email') data[table] = data[table].map(({reply_to: _replyTo, ...emailRow}) => ({deleted_at:null,trash_revision:0,delivery_provider:'',delivery_recipients:'[]',ingress_source:'',...emailRow}));
   }
+  data.cli_token = await cliTokenSnapshot();
   data.attachment = await (await env.r2.get(ATTACHMENT_KEY)).text();
   data.session = await env.kv.get('upgrade320:preserved-session');
   return data;
@@ -122,7 +141,7 @@ async function seedBaseline(baseline) {
     const salt = 'fixture-320-salt-' + id;
     const hash = await cryptoUtils.genHashPassword(PASSWORD, salt);
     await env.db.prepare('INSERT INTO user(user_id,email,password,salt,is_admin,cli_token) VALUES (?,?,?,?,?,?)')
-      .bind(id,email,hash,salt,admin,'sha256$'+'b'.repeat(64)).run();
+      .bind(id,email,hash,salt,admin,'sha256$'+String(id).repeat(64)).run();
     await env.db.prepare('INSERT INTO account(account_id,email,user_id,all_receive,is_default_send) VALUES (?,?,?,1,1)')
       .bind(id,email,id).run();
     await env.db.prepare('INSERT INTO email(email_id,account_id,user_id,subject,text,to_email) VALUES (?,?,?,?,?,?)')

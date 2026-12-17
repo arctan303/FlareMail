@@ -200,6 +200,18 @@ export function revokeCliToken(config = {}) {
     return http.post('/my/revokeCliToken', undefined, config);
 }
 
+export function cliTokenList(config = {}) {
+    return http.get('/my/cliTokens', config);
+}
+
+export function createCliToken(data, config = {}) {
+    return http.post('/my/cliTokens', data, config);
+}
+
+export function revokeCliTokenById(id, config = {}) {
+    return http.delete('/my/cliTokens/' + encodeURIComponent(id), config);
+}
+
 // Setting APIs
 export function settingSet(setting) {
     return http.put('/setting/set', setting);

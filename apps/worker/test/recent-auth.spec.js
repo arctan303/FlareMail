@@ -251,9 +251,10 @@ describe('session-scoped recent authentication', () => {
 		expect(first.data.token).not.toBe(second.data.token);
 		expect(await userService.verifyCliToken({ env }, first.data.token)).toBeNull();
 		expect((await userService.verifyCliToken({ env }, second.data.token)).userId).toBe(userId);
-		const stored = await env.db.prepare('SELECT cli_token AS cliToken FROM user WHERE user_id = ?').bind(userId).first();
-		expect(stored.cliToken).toMatch(/^sha256\$/);
-		expect(stored.cliToken).not.toContain(second.data.token);
+		const stored = await env.db.prepare('SELECT token_hash AS tokenHash FROM cli_token WHERE user_id = ?').bind(userId).all();
+		expect(stored.results).toHaveLength(1);
+		expect(stored.results[0].tokenHash).toMatch(/^sha256\$/);
+		expect(stored.results[0].tokenHash).not.toContain(second.data.token);
 	});
 
 	it('allows CLI revocation without recent auth', async () => {
