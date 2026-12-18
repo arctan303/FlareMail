@@ -17,6 +17,7 @@ Changes since v1.1.3 cover the shared attachment library, CLI/MCP and quarantine
 - CLI 邮件详情返回 `cc`/`bcc` 数组与可推导的附件 `id`，回复引用显示发件人名称，支持 `html` 正文；附件库文件名搜索转义 LIKE 通配符，错误消息按 `Accept-Language` 本地化。
 - CLI message details return cc/bcc arrays and derivable attachment IDs, reply quotes include the sender name, and sends accept an html body; library filename search escapes LIKE wildcards, and errors are localized from Accept-Language.
 - 写信页回复/转发同样可将当前发件地址设为默认；未匹配隔离区详情只展示普通附件并支持管理员下载（始终按附件下载，不内联渲染）。
+- Reply and forward on the compose page can also set the current sender as the default address; unmatched quarantine details show only regular attachments and allow administrators to download them (always downloaded as attachments, never rendered inline).
 - 新增数据库补丁 332：人机验证（Turnstile）增加独立启用开关与失败次数阈值（1–20，默认 3；同一来源在 10 分钟内连续登录失败达到阈值后要求人机验证）；升级时已保存 Site Key 与 Secret 的实例自动保持启用。设置页「人机验证」改为“标题 + 开关”，启用时显示阈值输入，关闭开关不清除已保存密钥；关闭时登录接口不再下发 Site Key，旧版数据库继续按“配置密钥即启用、阈值 3”兼容运行。
 - 移除网站登录授权（OAuth Provider）与个人收件 Webhook：删除对应管理卡片、接口、服务、公开文档及 3 个未使用的 OAuth 限流绑定；保留 Google 登录/绑定、CLI/MCP、附件库与 Resend 投递回传。已含 `webhook:manage` 的旧 CLI Token 继续可用，但新建 Token 不再提供该权限（仅 `mail:read`、`mail:send`、`mail:modify` 三项）。
 - 新增数据库补丁 331：删除休眠的 `oauth_authorization_code`、`webhook_config`、`webhook_delivery` 表及索引，清理 `setting.oauth_provider_*` 与 `runtime_config.oauth_issuer`/`oauth_secret`/`legacy_imported` 列，并从现有 `cli_token.scopes` 中移除 `webhook:manage`。
@@ -35,6 +36,7 @@ Changes since v1.1.3 cover the shared attachment library, CLI/MCP and quarantine
 - 修复未匹配收件人策略在旧开关关闭时未按 `reject`/`drop`/`quarantine` 生效的问题；站内投递副本显式标记未读，drop 不再产生错误 503 或残留记录。
 - Fixed unmatched-recipient policies not honoring reject/drop/quarantine when the legacy flag is off; internal delivery copies are explicitly unread, and drop no longer produces a 503 or stray rows.
 - 修复手机端主屏/PWA 图标仍显示旧蓝白图标的问题，并移除登录页对已删除 favicon 文件的引用。
+- Fixed the old blue-and-white icon still appearing on mobile home-screen/PWA tiles, and removed references to the deleted favicon file from the login page.
 
 ### 升级与限制 / Upgrade and limitations
 

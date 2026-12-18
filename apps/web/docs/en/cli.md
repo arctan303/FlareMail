@@ -24,7 +24,7 @@ Select at least one scope when creating a token (the default is `mail:read` only
 
 A request that needs a scope the token lacks returns 403. An invalid, revoked or expired token returns 401. The token list shows the last-used time (updated at most about once per hour) and expiry; tokens stop working once expired.
 
-Multiple tokens are enabled after database patch v3.30 (patch 330). Before upgrading, only a single token is available (the web UI keeps generate, rotate and revoke). On upgrade, the existing token is migrated to a token named "Default" with all three scopes; its value keeps working, so existing scripts need no changes.
+Multiple tokens are enabled after database patch v3.30 (patch 330). Before upgrading, only a single token is available (the web UI keeps generate, rotate and revoke). On upgrade, the existing token is migrated to a token named "Default" and keeps its value, so existing scripts need no changes; patch 331 later removes its webhook:manage scope, leaving the three mail scopes.
 
 Identity changes such as changing the password, unbinding Google, banning or deleting the account, migrating the primary mailbox or renaming a domain revoke every CLI token for that user and require creating a new one.
 
