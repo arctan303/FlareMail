@@ -26,7 +26,7 @@ npx --yes pnpm@10.34.5 --filter worker exec wrangler d1 export db --config ../..
 
 ## 将稳定版本更新到自己的仓库
 
-需要 Git、Node.js ≥ 22.12（推荐 24）。以下示例为 **v1.1.2 → v1.1.3**，先在 [Releases](https://github.com/arctan303/FlareMail/releases) 确认目标版本已正式发布。旧版本标签必须对应你当前安装时使用的上游源码；如果不是 v1.1.2，替换下方所有旧标签和补丁文件名。不清楚来源版本时先核实部署记录，不要猜测或强制套用。`dev` 不用于生产更新。
+需要 Git、Node.js ≥ 22.12（推荐 24）。以下示例为 **v1.1.3 → v1.1.4**，先在 [Releases](https://github.com/arctan303/FlareMail/releases) 确认目标版本已正式发布。旧版本标签必须对应你当前安装时使用的上游源码；如果不是 v1.1.3，替换下方所有旧标签和补丁文件名。不清楚来源版本时先核实部署记录，不要猜测或强制套用。`dev` 不用于生产更新。
 
 ### 1. 在新目录克隆自己的仓库
 
@@ -38,7 +38,7 @@ cd FlareMail-update
 git switch main
 git pull --ff-only origin main
 git status --short
-git switch -c update/flaremail-1.1.3
+git switch -c update/flaremail-1.1.4
 git remote add flaremail-upstream https://github.com/arctan303/FlareMail.git
 ~~~
 
@@ -49,9 +49,9 @@ git status --short 应无输出。origin 始终指向你自己的仓库；单独
 获取明确的发布标签，放到独立的远程引用，避免与自己仓库的同名标签混淆：
 
 ~~~sh
-git fetch --no-tags flaremail-upstream refs/tags/v1.1.2:refs/remotes/flaremail-upstream/releases/v1.1.2 refs/tags/v1.1.3:refs/remotes/flaremail-upstream/releases/v1.1.3
-git diff --binary --full-index --output=../flaremail-v1.1.2-to-v1.1.3.patch flaremail-upstream/releases/v1.1.2 flaremail-upstream/releases/v1.1.3 -- . ":(exclude)wrangler.jsonc" ":(exclude)apps/worker/wrangler.toml"
-git apply --3way --index ../flaremail-v1.1.2-to-v1.1.3.patch
+git fetch --no-tags flaremail-upstream refs/tags/v1.1.3:refs/remotes/flaremail-upstream/releases/v1.1.3 refs/tags/v1.1.4:refs/remotes/flaremail-upstream/releases/v1.1.4
+git diff --binary --full-index --output=../flaremail-v1.1.3-to-v1.1.4.patch flaremail-upstream/releases/v1.1.3 flaremail-upstream/releases/v1.1.4 -- . ":(exclude)wrangler.jsonc" ":(exclude)apps/worker/wrangler.toml"
+git apply --3way --index ../flaremail-v1.1.3-to-v1.1.4.patch
 git diff --cached --stat
 git diff --cached --check
 ~~~
@@ -95,10 +95,10 @@ git status --short
 ### 4. 推送生产分支，等待原 Worker 自动部署
 
 ~~~sh
-git commit -m "Update FlareMail to v1.1.3"
+git commit -m "Update FlareMail to v1.1.4"
 git switch main
 git pull --ff-only origin main
-git merge --ff-only update/flaremail-1.1.3
+git merge --ff-only update/flaremail-1.1.4
 git push origin main
 ~~~
 
@@ -111,8 +111,8 @@ git push origin main
 如果从维护者仓库直接 clone，未连接 Git 自动部署，且实例配置一直保存在被忽略的 apps/worker/wrangler.toml，可在原本地目录更新固定版本。先备份并确认 git status --short 无输出、git remote get-url origin 为 `https://github.com/arctan303/FlareMail.git`，再执行：
 
 ~~~sh
-git fetch --no-tags origin refs/tags/v1.1.3:refs/remotes/origin/releases/v1.1.3
-git switch --detach origin/releases/v1.1.3
+git fetch --no-tags origin refs/tags/v1.1.4:refs/remotes/origin/releases/v1.1.4
+git switch --detach origin/releases/v1.1.4
 npx --yes pnpm@10.34.5 install --frozen-lockfile
 npx --yes pnpm@10.34.5 test
 npx --yes pnpm@10.34.5 test:deploy
@@ -123,15 +123,19 @@ npx --yes pnpm@10.34.5 build
 
 ## 部署后的数据库升级
 
-登录管理员账号，在「系统设置 → 系统维护」检查版本与待应用补丁，按提示升级。当前 Schema 为 **330**。兼容补丁允许正常登录；Google 更换绑定的会话撤销保护需要326，邮件Webhook需要327，域名启停与整域迁移需要328；回收站30天保留、Cc/Bcc幂等与投递回传需要329；多 CLI Token 与权限范围需要330；升级前仍可使用原有单个 Token，邮箱概览与 MCP 也可用该 Token 访问。如果未来重大结构升级阻止登录，才使用登录页维护入口与SETUP_SECRET。安装Secret不是忘记密码的重置工具。
+登录管理员账号，在「系统设置 → 系统维护」检查版本与待应用补丁，按提示升级。当前 Schema 为 **332**。兼容补丁允许正常登录；Google 更换绑定的会话撤销保护需要326，域名启停与整域迁移需要328；回收站30天保留、Cc/Bcc幂等与投递回传需要329；多 CLI Token 与权限范围需要330；休眠网站授权与个人 Webhook 结构清理需要331；人机验证独立开关与失败次数阈值需要332。如果未来重大结构升级阻止登录，才使用登录页维护入口与SETUP_SECRET。安装Secret不是忘记密码的重置工具。
 
-330 增量创建 CLI Token 表，并把每个用户原有的单个 CLI Token 迁移为名为「默认」、拥有全部四项权限的 Token，原 Token 值继续有效；升级前旧单 Token 仍可使用原有接口、邮箱概览与 MCP。应用 330 会清空旧的 user.cli_token 字段，此后回退到 v1.1.2 会使原 CLI Token 失效，需恢复新版或重新创建。升级前先备份数据库。
+332 增量添加 `turnstile_enabled` 与 `turnstile_failure_threshold`（1–20，默认 3），已保存 Site Key 与 Secret 的实例升级后自动保持启用；关闭人机验证不会清除已保存密钥。未应用 332 的旧库继续按“配置密钥即启用、阈值 3”运行，设置页会提示升级。
+
+331 删除休眠的网站登录授权码、个人 Webhook 配置与投递表及相关列，并从现有 CLI Token 权限范围中移除 `webhook:manage`；该补丁不可逆，应用前先备份数据库，且需要先完成 330。应用 331 后回退旧版代码将无法使用已移除的网站登录授权与个人 Webhook；核心邮件收发、Google 登录与 Resend 投递回传不受影响。
+
+330 增量创建 CLI Token 表，并把每个用户原有的单个 CLI Token 迁移为名为「默认」、初始拥有四项权限的 Token，原 Token 值继续有效；随后应用 331 会移除其中的 `webhook:manage`，保留三项邮件权限。升级前旧单 Token 仍可使用原有接口、邮箱概览与 MCP。应用 330 会清空旧的 user.cli_token 字段，此后回退到 v1.1.2 会使原 CLI Token 失效，需恢复新版或重新创建。升级前先备份数据库。
 
 329增量添加删除时间与删除代次、发送指纹和投递事件；旧已删邮件从升级时起保留30天，不按邮件创建日期直接清理。保留每日及每分钟Cron，过期邮件和通知均分批处理。原有完整328仍能使用基础登录、阅读和To发信，新依赖操作会提示升级。
 
 328 为现有域名补充启停与迁移保护，已有域名默认启用，不移动原邮件或附件。升级前的完整 327 实例仍可正常使用，新增管理操作需升级后开放。迁移域名后的账号使用新地址登录；旧版代码不识别停用状态，因此依赖域名停用时不能直接回退旧版服务。代码回退也不会自动还原已迁移的地址；需要在新版本重新预览并反向迁移。[域名管理](/docs/zh/administration)
 
-327 增量创建 Webhook 设置和投递表，不自动启用。保留实例资源 ID，在自己的 Wrangler 配置 triggers.crons 中保留每日任务并加入 `* * * * *`，否则失败通知只有后续收信或每日任务才可能补发。公开模板已包含该任务，已有定制配置需自行合并。D1 备份包含 Webhook 共享密钥，应按敏感数据保存；回退代码前停用 Webhook，保留新增表即可。完整配置见 [CLI / Agent](/docs/zh/cli)。
+327 曾增量创建个人 Webhook 设置和投递表，不自动启用；个人收件 Webhook 已在 v1.1.4 移除，补丁 331 会删除这些休眠结构，当前版本仅保留 Resend 投递回传（配置见[后台管理](/docs/zh/administration)）。保留实例资源 ID，并在自己的 Wrangler 配置 triggers.crons 中保留每日任务与 `* * * * *` 每分钟任务。
 
 326 是增量升级，保留已有账号及会话。回退代码时保留新增字段和会话撤销表；旧代码不会执行新的会话撤销规则，恢复旧代码服务前必须作废全部网页会话。浏览器草稿升级保留旧库及迁移记录，不能通过清空站点数据回退，否则可能丢失草稿。
 

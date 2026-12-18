@@ -26,7 +26,7 @@ For a CLI instance, replace the --config path with wrangler.toml; use your own p
 
 ## Update the stable version in your repository
 
-You need Git and Node.js ≥ 22.12 (24 recommended). The example below updates **v1.1.2 → v1.1.3**. First confirm that the target is officially published in [Releases](https://github.com/arctan303/FlareMail/releases). The old tag must match the upstream source originally used for your installation. For another starting version, replace every old tag and the patch filename below. If the source version is unknown, check deployment history before proceeding; do not guess or force a patch. Do not use `dev` for production updates.
+You need Git and Node.js ≥ 22.12 (24 recommended). The example below updates **v1.1.3 → v1.1.4**. First confirm that the target is officially published in [Releases](https://github.com/arctan303/FlareMail/releases). The old tag must match the upstream source originally used for your installation. For another starting version, replace every old tag and the patch filename below. If the source version is unknown, check deployment history before proceeding; do not guess or force a patch. Do not use `dev` for production updates.
 
 ### 1. Clone your own repository into a new directory
 
@@ -38,7 +38,7 @@ cd FlareMail-update
 git switch main
 git pull --ff-only origin main
 git status --short
-git switch -c update/flaremail-1.1.3
+git switch -c update/flaremail-1.1.4
 git remote add flaremail-upstream https://github.com/arctan303/FlareMail.git
 ~~~
 
@@ -49,9 +49,9 @@ git status --short should be empty. origin continues to point at your repository
 Fetch explicit release tags into separate remote references to avoid confusing them with tags in your repository:
 
 ~~~sh
-git fetch --no-tags flaremail-upstream refs/tags/v1.1.2:refs/remotes/flaremail-upstream/releases/v1.1.2 refs/tags/v1.1.3:refs/remotes/flaremail-upstream/releases/v1.1.3
-git diff --binary --full-index --output=../flaremail-v1.1.2-to-v1.1.3.patch flaremail-upstream/releases/v1.1.2 flaremail-upstream/releases/v1.1.3 -- . ":(exclude)wrangler.jsonc" ":(exclude)apps/worker/wrangler.toml"
-git apply --3way --index ../flaremail-v1.1.2-to-v1.1.3.patch
+git fetch --no-tags flaremail-upstream refs/tags/v1.1.3:refs/remotes/flaremail-upstream/releases/v1.1.3 refs/tags/v1.1.4:refs/remotes/flaremail-upstream/releases/v1.1.4
+git diff --binary --full-index --output=../flaremail-v1.1.3-to-v1.1.4.patch flaremail-upstream/releases/v1.1.3 flaremail-upstream/releases/v1.1.4 -- . ":(exclude)wrangler.jsonc" ":(exclude)apps/worker/wrangler.toml"
+git apply --3way --index ../flaremail-v1.1.3-to-v1.1.4.patch
 git diff --cached --stat
 git diff --cached --check
 ~~~
@@ -95,10 +95,10 @@ These commands test and build without deploying. git diff --name-only --diff-fil
 ### 4. Push the production branch and wait for the original Worker
 
 ~~~sh
-git commit -m "Update FlareMail to v1.1.3"
+git commit -m "Update FlareMail to v1.1.4"
 git switch main
 git pull --ff-only origin main
-git merge --ff-only update/flaremail-1.1.3
+git merge --ff-only update/flaremail-1.1.4
 git push origin main
 ~~~
 
@@ -111,8 +111,8 @@ Check the original Worker's build logs for success and confirm the deployed comm
 If you cloned directly from the maintainer, have no Git-based automatic deployment, and keep instance configuration in the ignored apps/worker/wrangler.toml, update the pinned release in your existing local directory. Back up first, confirm git status --short is empty and git remote get-url origin is `https://github.com/arctan303/FlareMail.git`, then run:
 
 ~~~sh
-git fetch --no-tags origin refs/tags/v1.1.3:refs/remotes/origin/releases/v1.1.3
-git switch --detach origin/releases/v1.1.3
+git fetch --no-tags origin refs/tags/v1.1.4:refs/remotes/origin/releases/v1.1.4
+git switch --detach origin/releases/v1.1.4
 npx --yes pnpm@10.34.5 install --frozen-lockfile
 npx --yes pnpm@10.34.5 test
 npx --yes pnpm@10.34.5 test:deploy
@@ -123,15 +123,19 @@ Preserve customized application code and use the patch procedure above to integr
 
 ## Upgrade the database after deployment
 
-Sign in as an administrator and check pending patches under System settings → Maintenance. The current schema is **330**. Google link replacement requires 326, incoming webhooks 327, domain lifecycle 328, Trash retention, recipient fingerprints and delivery callbacks 329, and multiple scoped CLI tokens 330. Before 330, the legacy single token still works with existing endpoints as well as mailbox overview and MCP. Compatible patches allow normal sign-in. If a future incompatible upgrade prevents it, use the login maintenance entry with SETUP_SECRET. This secret is not a forgotten-password reset tool.
+Sign in as an administrator and check pending patches under System settings → Maintenance. The current schema is **332**. Compatible patches allow normal sign-in. Google link replacement requires 326, domain lifecycle 328, Trash retention, recipient fingerprints and delivery callbacks 329, multiple scoped CLI tokens 330, retiring dormant web-login and personal-webhook schema 331, and the independent Turnstile switch and failure threshold 332. If a future incompatible upgrade prevents sign-in, use the login maintenance entry with SETUP_SECRET. This secret is not a forgotten-password reset tool.
 
-Patch 330 creates the CLI token table and migrates each user's existing single CLI token to a "Default" token with all four scopes, keeping its value valid. Before the upgrade, the legacy single token keeps working with existing endpoints, mailbox overview and MCP. Applying 330 clears the legacy user.cli_token column, so rolling back to v1.1.2 afterwards invalidates existing CLI tokens until the new version is restored or tokens are recreated. Back up the database first.
+Patch 332 adds turnstile_enabled and turnstile_failure_threshold (1–20, default 3). Instances with a saved Site Key and Secret stay enabled after upgrading, and switching Turnstile off keeps saved secrets. Databases without 332 keep the legacy behavior (active when keys exist, threshold 3) and the settings page prompts for an upgrade.
+
+Patch 331 drops the dormant web-login authorization-code and personal webhook config/delivery tables with related columns, and removes webhook:manage from existing CLI token scopes. It is irreversible: back up the database first, and apply 330 before it. Rolling back to older code after 331 makes the removed web-login authorization and personal webhooks unavailable; core mail, Google sign-in and Resend delivery callbacks are unaffected.
+
+Patch 330 creates the CLI token table and migrates each user's existing single CLI token to a "Default" token that initially has all four scopes, keeping its value valid; applying 331 later removes webhook:manage from it, leaving the three mail scopes. Before the upgrade, the legacy single token keeps working with existing endpoints, mailbox overview and MCP. Applying 330 clears the legacy user.cli_token column, so rolling back to v1.1.2 afterwards invalidates existing CLI tokens until the new version is restored or tokens are recreated. Back up the database first.
 
 Patch 329 adds deletion timestamps and generations, send fingerprints and delivery events. Existing deleted messages receive a fresh 30-day grace period at upgrade rather than being expired by their creation dates. Retain both daily and minute Cron schedules for bounded cleanup. An intact 328 installation keeps basic sign-in, reading and To-only sending; new dependent operations require the patch.
 
 Patch 328 adds domain state and migration protection. Existing domains remain enabled; messages and attachments are not moved. An intact 327 instance remains usable before the upgrade, with new domain operations available afterwards. Migrated primary users sign in with their new address. Older code does not enforce disabled domains, so do not restore it while relying on domain suspension. Rolling back code does not reverse address migrations; preview and perform a reverse migration with the new version when needed. See [domain management](/docs/en/administration).
 
-Patch 327 adds webhook configuration and delivery tables without enabling notifications. Preserve your resource IDs. Add `* * * * *` to triggers.crons in your own Wrangler configuration while retaining the daily task; otherwise recovery may wait for later mail or the daily run. Public templates include it, but customized existing configurations need merging. D1 backups contain shared webhook secrets and must remain private. Disable webhooks before rolling back code and retain the new tables. See [CLI / Agent](/docs/en/cli) for configuration.
+Patch 327 originally added personal webhook configuration and delivery tables without enabling notifications. Personal inbox webhooks are removed in v1.1.4 and patch 331 drops those dormant structures; only Resend delivery callbacks remain (see [administration](/docs/en/administration)). Preserve your resource IDs and keep both the daily and `* * * * *` minute tasks in your Wrangler triggers.crons.
 
 Patch 326 adds fields and a session revocation table while retaining existing accounts and sessions. Preserve both during a code rollback. Older code does not enforce the new revocation rules, so invalidate every browser session before serving it again. Draft migration retains legacy databases and migration records; clearing site data to roll back can lose drafts.
 

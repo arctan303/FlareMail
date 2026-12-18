@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v1.1.4 — 2026-12-18
+
+本节覆盖 v1.1.3 之后的附件库、CLI/MCP 与隔离区改进，以及移除网站登录授权（OAuth Provider）、个人收件 Webhook 与休眠数据库结构，新增人机验证开关和设置页体验优化。
+
+Changes since v1.1.3 cover the shared attachment library, CLI/MCP and quarantine refinements, the removal of website login authorization (OAuth Provider), personal inbox webhooks and dormant schema, new Turnstile controls, and settings UI improvements.
 
 ### 新增与改进 / Added and improved
 
@@ -13,6 +17,16 @@
 - CLI 邮件详情返回 `cc`/`bcc` 数组与可推导的附件 `id`，回复引用显示发件人名称，支持 `html` 正文；附件库文件名搜索转义 LIKE 通配符，错误消息按 `Accept-Language` 本地化。
 - CLI message details return cc/bcc arrays and derivable attachment IDs, reply quotes include the sender name, and sends accept an html body; library filename search escapes LIKE wildcards, and errors are localized from Accept-Language.
 - 写信页回复/转发同样可将当前发件地址设为默认；未匹配隔离区详情只展示普通附件并支持管理员下载（始终按附件下载，不内联渲染）。
+- 新增数据库补丁 332：人机验证（Turnstile）增加独立启用开关与失败次数阈值（1–20，默认 3；同一来源在 10 分钟内连续登录失败达到阈值后要求人机验证）；升级时已保存 Site Key 与 Secret 的实例自动保持启用。设置页「人机验证」改为“标题 + 开关”，启用时显示阈值输入，关闭开关不清除已保存密钥；关闭时登录接口不再下发 Site Key，旧版数据库继续按“配置密钥即启用、阈值 3”兼容运行。
+- 移除网站登录授权（OAuth Provider）与个人收件 Webhook：删除对应管理卡片、接口、服务、公开文档及 3 个未使用的 OAuth 限流绑定；保留 Google 登录/绑定、CLI/MCP、附件库与 Resend 投递回传。已含 `webhook:manage` 的旧 CLI Token 继续可用，但新建 Token 不再提供该权限（仅 `mail:read`、`mail:send`、`mail:modify` 三项）。
+- 新增数据库补丁 331：删除休眠的 `oauth_authorization_code`、`webhook_config`、`webhook_delivery` 表及索引，清理 `setting.oauth_provider_*` 与 `runtime_config.oauth_issuer`/`oauth_secret`/`legacy_imported` 列，并从现有 `cli_token.scopes` 中移除 `webhook:manage`。
+- 未归属隔离区入口从侧栏移入「未匹配收件人」策略卡片的“查看隔离邮件”按钮；`/unmatched` 页面、`setting:query` 权限与后端接口保留。未匹配策略卡片简介与三个选项说明继续保留。
+- 设置页体验优化：个人与系统设置页挂载自动填充防护（密码框使用 `new-password`，其余输入设为 `off`），避免浏览器误填与离开时误报未保存；卡片标题与图标统一居中对齐，修复人机验证卡片与设置列表图标空白；移除 Token 空态重复“创建 Token”按钮、数据库维护按钮的双加载圈及无意义辅助文案，保留必要的约束与帮助说明。
+- Added database patch 332 with an independent Turnstile enable switch and failure threshold (1–20, default 3; a source that fails login 10 times within a window must pass Turnstile once the threshold is reached). Existing instances with a saved Site Key and Secret stay enabled on upgrade. The settings card now uses a title and switch, shows the threshold when enabled, keeps saved secrets when switched off, and stops exposing the site key while disabled; pre-332 databases keep the legacy behavior (active when keys exist, threshold 3).
+- Removed website login authorization (OAuth Provider) and personal inbox webhooks: provider cards, APIs, services, public docs and three unused OAuth rate-limit bindings are gone; Google sign-in/binding, CLI/MCP, the attachment library and Resend delivery callbacks remain. Existing CLI tokens that include `webhook:manage` keep working, while new tokens can no longer grant it (only mail:read, mail:send and mail:modify remain).
+- Added database patch 331: drops the dormant oauth_authorization_code, webhook_config and webhook_delivery tables and indexes, removes setting.oauth_provider_* and runtime_config.oauth_issuer/oauth_secret/legacy_imported, and removes webhook:manage from existing cli_token.scopes.
+- The quarantine entry moved from the sidebar to a "View quarantined mail" button on the UnmatchedPolicyCard; the /unmatched page, setting:query permission and backend APIs stay. The policy card description and option descriptions remain visible.
+- Settings UI improvements: the personal and system settings pages guard inputs against browser password autofill (new-password for passwords, off for others) to avoid wrong fills and false unsaved-leave warnings; card titles and icons align consistently, missing icons on the Turnstile card and settings lists are fixed; a duplicate create-Token button in the empty state, double loading spinners on database maintenance buttons and meaningless helper text were removed while constraint and help texts stay.
 
 ### 修复 / Fixes
 
@@ -24,7 +38,14 @@
 
 ### 升级与限制 / Upgrade and limitations
 
-- 实例的 Wrangler 配置需包含 `CLI_RATE_LIMITER`（建议 120/分钟）与 `BRAND_ASSET_RATE_LIMITER`（建议 10/分钟）原生限流绑定；缺失时相关接口返回 503。本轮未新增数据库补丁，附件库仍使用补丁 329 与 R2 绑定。以上为本地改动，尚未部署。
+- 已有实例先备份数据库并保留现有 Worker、D1/KV/R2、私有配置与 Secret；不要再次点击部署按钮创建替代实例。部署后由管理员在「系统设置 → 系统维护」应用数据库补丁至 **332**；从更早版本升级会按顺序应用缺失的补丁。部署代码不会自动迁移数据库。
+- 补丁 331 不可逆：会删除休眠的 OAuth 授权码、个人 Webhook 配置/投递表及相关列，并从现有 CLI Token 权限范围移除 `webhook:manage`（其余权限与原 Token 值不变）；应用前必须先导出数据库备份。应用 331 后回退到 v1.1.3，已移除的网站登录授权、个人 Webhook 与旧运行时 OAuth 配置接口会不可用；核心邮件收发、Google 登录与 Resend 投递回传不受影响，修复请使用新版本。
+- 补丁 332 为增量：新增 `turnstile_enabled` 与 `turnstile_failure_threshold`，已有 Site Key + Secret 的实例自动回填为启用；未应用 332 的旧库继续使用旧行为，设置页会提示升级。
+- 实例的 Wrangler 配置需包含 `CLI_RATE_LIMITER`（建议 120/分钟）与 `BRAND_ASSET_RATE_LIMITER`（建议 10/分钟）原生限流绑定（缺失时相关接口返回 503）；附件库使用补丁 329 与 R2 绑定。真实 IPv6 投递回调与助手唤醒仍需真实环境联调。
+- Back up the database and preserve the existing Worker, D1/KV/R2 resources, private configuration and secrets; do not use the deploy button again to create a replacement instance. After deployment, an administrator must apply database patches through **332** under System settings → Maintenance; upgrades from older versions apply missing patches in order. Deploying code does not migrate the database.
+- Patch 331 is irreversible: it drops the dormant OAuth authorization-code and personal webhook config/delivery tables with their columns and removes webhook:manage from existing CLI token scopes (other scopes and token values stay). Export a database backup first. Rolling back to v1.1.3 after applying 331 makes the removed web login authorization, personal webhooks and legacy runtime OAuth configuration endpoints fail; core mail, Google sign-in and Resend delivery callbacks are unaffected. Fix forward with a new release.
+- Patch 332 is additive: it adds turnstile_enabled and turnstile_failure_threshold, and backfills enabled=1 for instances that already have a Site Key and Secret. Databases without 332 keep the legacy behavior and the settings page prompts for an upgrade.
+- Instance Wrangler configuration needs the CLI_RATE_LIMITER (suggested 120/min) and BRAND_ASSET_RATE_LIMITER (suggested 10/min) native rate-limit bindings; related endpoints return 503 when missing. The attachment library relies on patch 329 and the R2 binding. Real IPv6 delivery callbacks and assistant wake-up still require live-environment integration testing.
 
 ## v1.1.3 — 2026-12-17
 
