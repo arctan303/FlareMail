@@ -74,6 +74,16 @@
     return 'image/svg+xml';
   }
 
+  // Mirrors utils/brand.js: iOS ignores SVG touch icons, so vector favicons use the 192px raster.
+  function appleTouchIconUrl(faviconUrl) {
+    const raw = typeof faviconUrl === 'string' ? faviconUrl.trim() : '';
+    if (!raw) return '/favicon-192.png';
+    const safe = safeAssetUrl(raw);
+    if (!safe) return '';
+    const path = safe.split(/[?#]/)[0].toLowerCase();
+    return path.endsWith('.svg') ? '/favicon-192.png' : safe;
+  }
+
   // The site name only reaches the client with /setting/websiteConfig, so without this
   // the tab and the splash logo would show the default brand until that request lands.
   function applyCachedBrand() {
@@ -97,6 +107,12 @@
         icon.setAttribute('href', favicon);
         icon.setAttribute('type', faviconType(favicon));
       }
+    }
+
+    const appleTouch = appleTouchIconUrl(cached.faviconUrl);
+    if (appleTouch) {
+      const touchIcons = document.querySelectorAll('link[rel="apple-touch-icon"]');
+      for (const icon of touchIcons) icon.setAttribute('href', appleTouch);
     }
   }
 

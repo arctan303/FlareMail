@@ -1179,7 +1179,7 @@ const zh = {
     sysBrandFaviconLabel: '站点图标（含桌面应用图标）',
     sysBrandUploadIcon: '上传图标',
     sysBrandIconUrlPlaceholder: '或填写 https://...png / .jpg / .webp',
-    sysBrandIconHint: 'URL 必须可由浏览器访问、正方形且至少 192×192；保存时记录实际尺寸。',
+    sysBrandIconHint: '可上传 PNG、JPEG、WebP 或 SVG（不超过 512 KiB），会自动生成 192×192 与 512×512 图标；填写 URL 时须可由浏览器访问、正方形且至少 192×192。',
     sysBrandFaviconVerified: '已验证尺寸：{width}×{height}',
     sysBrandCopyTitle: '登录页文案定制',
     sysBrandCollapse: '收起设置',

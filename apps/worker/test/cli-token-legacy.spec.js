@@ -95,7 +95,8 @@ describe.sequential('CLI tokens on databases without patch 330', () => {
 		});
 		expect(mcpTools.status).toBe(200);
 		expect((await mcpTools.json()).result.tools.map(tool => tool.name)).toEqual([
-			'mailbox_overview', 'list_emails', 'read_email', 'mark_email_read', 'send_email', 'reply_email'
+			'mailbox_overview', 'list_emails', 'read_email', 'list_attachments', 'download_attachment',
+			'mark_email_read', 'delete_email', 'send_email', 'reply_email', 'upload_attachment', 'delete_attachment'
 		]);
 		expect((await api('/cli/emails/send', { method: 'POST', token: legacyToken, body: {} })).status).toBe(400);
 

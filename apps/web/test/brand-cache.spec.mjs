@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   BRAND_STORAGE_KEY,
   DEFAULT_BRAND,
+  appleTouchIconUrl,
   cacheBrand,
   defaultLoginCopy,
   getCachedBrand,
@@ -78,6 +79,7 @@ function bootWith(storedBrand) {
 
   const attributes = new Map();
   const iconLinks = [{ setAttribute: (k, v) => attributes.set(`icon:${k}`, v) }];
+  const touchLinks = [{ setAttribute: (k, v) => attributes.set(`touch:${k}`, v) }];
   const description = { setAttribute: (k, v) => attributes.set(`meta:${k}`, v) };
   const root = {
     style: { setProperty: (k, v) => attributes.set(`var:${k}`, v) },
@@ -92,7 +94,11 @@ function bootWith(storedBrand) {
       title: 'FlareMail',
       getElementById: () => null,
       querySelector: selector => (selector === 'meta[name="description"]' ? description : null),
-      querySelectorAll: selector => (selector === 'link[rel="icon"]' ? iconLinks : []),
+      querySelectorAll: selector => {
+        if (selector === 'link[rel="icon"]') return iconLinks;
+        if (selector === 'link[rel="apple-touch-icon"]') return touchLinks;
+        return [];
+      },
     },
     attributes,
   };
@@ -118,6 +124,22 @@ test('the pre-bundle boot script applies the cached brand before first paint', (
   assert.equal(context.attributes.get('var:--brand-logo'), 'url("/api/site-assets/brand/abc/logo.png")');
   assert.equal(context.attributes.get('icon:href'), 'https://cdn.example/favicon-512.png');
   assert.equal(context.attributes.get('icon:type'), 'image/png');
+  assert.equal(context.attributes.get('touch:href'), 'https://cdn.example/favicon-512.png');
+});
+
+test('the apple-touch icon derives from the favicon URL', () => {
+  assert.equal(appleTouchIconUrl(''), '/favicon-192.png');
+  assert.equal(appleTouchIconUrl('/favicon.svg'), '/favicon-192.png');
+  assert.equal(appleTouchIconUrl('/favicon.svg?v=2'), '/favicon-192.png');
+  assert.equal(appleTouchIconUrl('https://cdn.example/icon.svg'), '/favicon-192.png');
+  assert.equal(appleTouchIconUrl('/api/site-assets/brand/abc/favicon-192.png'), '/api/site-assets/brand/abc/favicon-192.png');
+  assert.equal(appleTouchIconUrl('https://cdn.example/icon.png'), 'https://cdn.example/icon.png');
+});
+
+test('the boot script derives the apple-touch icon from an SVG favicon', () => {
+  const context = bootWith(JSON.stringify({ title: 'Acme Mail', faviconUrl: '/favicon.svg' }));
+  assert.equal(context.attributes.get('icon:href'), '/favicon.svg');
+  assert.equal(context.attributes.get('touch:href'), '/favicon-192.png');
 });
 
 test('the boot script leaves the static defaults alone without a cache', () => {
@@ -126,6 +148,7 @@ test('the boot script leaves the static defaults alone without a cache', () => {
     assert.equal(context.document.title, 'FlareMail');
     assert.equal(context.attributes.get('var:--brand-logo'), undefined);
     assert.equal(context.attributes.get('icon:href'), undefined);
+    assert.equal(context.attributes.get('touch:href'), undefined);
   }
 });
 
@@ -140,6 +163,7 @@ test('the boot script refuses asset URLs that cannot be safely inlined into CSS'
   assert.equal(context.document.title, 'Acme Mail');
   assert.equal(context.attributes.get('var:--brand-logo'), undefined);
   assert.equal(context.attributes.get('icon:href'), undefined);
+  assert.equal(context.attributes.get('touch:href'), undefined);
 });
 
 test('the built-in sign-in card copy follows the interface language', () => {

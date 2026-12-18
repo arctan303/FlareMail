@@ -304,7 +304,8 @@ const emailService = {
 
 	// 邮件发送
 	async send(c, rawParams, userId, internalOptions = {}) {
-		const saved = internalOptions.allowSavedAttachments ? splitSavedAttachments(rawParams.attachments) : null;
+		// Library references are accepted on every send path (Web, CLI, MCP).
+		const saved = splitSavedAttachments(rawParams.attachments);
 		const params = normalizeSendParams(saved ? { ...rawParams, attachments: saved.uploaded } : rawParams);
 		let { accountId, name, sendType, emailId, receiveEmail, cc, bcc, allRecipients, text, content, subject, attachments, requestId } = params;
 		const { resendTokens, r2Domain, send } = await settingService.query(c);

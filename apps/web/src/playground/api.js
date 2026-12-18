@@ -97,7 +97,9 @@ export function createPlaygroundApi(locale='zh') {
             const ownerId = method === 'GET' ? p.ownerId : d.ownerId;
             if (ownerId != null && Number(ownerId) !== 1) fail('邮箱会话已变化。', 'The mailbox session changed.', 409);
             if (method === 'GET') {
-                const records = [...savedFiles.values()].reverse().filter(({ cursor }) => !p.before || cursor < Number(p.before));
+                const term = String(p.q || '').trim().toLowerCase();
+                const records = [...savedFiles.values()].reverse().filter(({ cursor, item }) => (!p.before || cursor < Number(p.before))
+                    && (!term || item.filename.toLowerCase().includes(term)));
                 const page = records.slice(0, 30);
                 return { available: true, userId: 1, items: clone(page.map(({ item }) => item)), nextBefore: records.length > page.length ? page.at(-1).cursor : null };
             }
@@ -112,6 +114,14 @@ export function createPlaygroundApi(locale='zh') {
             const item = { id: crypto.randomUUID(), filename, size: bytes.length, contentType: d.contentType || 'application/octet-stream' };
             savedFiles.set(item.id, { item, cursor: state.nextId++, blob: new Blob([bytes], { type: item.contentType }) });
             return clone(item);
+        }
+        if (method === 'PATCH' && /^\/my\/saved-attachments\/[a-f0-9-]{36}$/.test(path)) {
+            const saved = savedFiles.get(path.split('/').at(-1));
+            if (!saved) fail('常用附件已移除。', 'The saved attachment was removed.', 404);
+            const filename = String(d.filename || '').trim();
+            if (!filename || filename.length > 255 || /[\r\n\0]/.test(filename)) fail('文件名无效。', 'Invalid file name.', 400);
+            saved.item = { ...saved.item, filename };
+            return clone(saved.item);
         }
         if (method === 'DELETE' && /^\/my\/saved-attachments\/[a-f0-9-]{36}$/.test(path)) {
             if (!savedFiles.delete(path.split('/').at(-1))) fail('常用附件已移除。', 'The saved attachment was removed.', 404);
@@ -277,8 +287,9 @@ export function createPlaygroundApi(locale='zh') {
             if(seen.size>20)fail('收件人、抄送和密送合计最多20人。','To, Cc and Bcc can contain at most 20 recipients.');
             const account=required(myAccounts(),'accountId',d.accountId);
             const attachments=(d.attachments||[]).map(att=>{
-                if (att.savedAttachmentId !== undefined) {
-                    const saved = savedFiles.get(att.savedAttachmentId);
+                const referenceId = att.attachmentId !== undefined ? att.attachmentId : att.savedAttachmentId;
+                if (referenceId !== undefined) {
+                    const saved = savedFiles.get(referenceId);
                     if (!saved) fail('常用附件已移除。', 'The saved attachment was removed.', 404);
                     const { filename, size, contentType } = saved.item;
                     const key = 'uploads/' + state.nextId++ + '/' + filename;

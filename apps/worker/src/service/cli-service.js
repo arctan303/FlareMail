@@ -11,8 +11,17 @@ import { att } from '../entity/att';
 import { and, eq, desc, asc, gt, count, or, like, inArray, sql } from 'drizzle-orm';
 import { emailConst, isDel, attConst } from '../const/entity-const';
 import { readableMailBody } from '../utils/mail-text';
-import { ownedMailIdentities, replyRecipientLists } from '../utils/mail-recipients';
+import { addressList, ownedMailIdentities, replyRecipientLists } from '../utils/mail-recipients';
 import { sendLimits } from '../utils/send-validator';
+import { attachmentIdFromKey, savedAttachmentService } from './saved-attachment-service';
+import fileUtils from '../utils/file-utils';
+import { t } from '../i18n/i18n';
+
+const MAX_INLINE_DOWNLOAD_BYTES = 1024 * 1024;
+
+function likePattern(keyword) {
+	return `%${keyword.replace(/[\\%_]/g, '\\$&')}%`;
+}
 
 function textToHtml(text) {
 	return String(text || '')
@@ -83,11 +92,24 @@ async function sendCliMail(c, userId, params) {
 	if (input.length > sendLimits.maxAttachments) {
 		throw new BizError(`A message can have at most ${sendLimits.maxAttachments} attachments.`, 400);
 	}
-	const attachments = input.map(attachment => ({
-		filename: typeof attachment?.filename === 'string' ? attachment.filename : '',
-		content: attachment?.content,
-		type: attachment?.contentType,
-	}));
+	const attachments = input.map(attachment => {
+		// Library references pass through untouched; the send service resolves
+		// them against the caller's own files and keeps the stored bytes.
+		if (attachment && typeof attachment === 'object'
+			&& (Object.hasOwn(attachment, 'attachmentId') || Object.hasOwn(attachment, 'savedAttachmentId'))) {
+			const hasCurrent = Object.hasOwn(attachment, 'attachmentId');
+			const hasLegacy = Object.hasOwn(attachment, 'savedAttachmentId');
+			if (hasCurrent && hasLegacy && attachment.attachmentId !== attachment.savedAttachmentId) {
+				throw new BizError('Invalid attachment reference.', 400);
+			}
+			return { attachmentId: hasCurrent ? attachment.attachmentId : attachment.savedAttachmentId };
+		}
+		return {
+			filename: typeof attachment?.filename === 'string' ? attachment.filename : '',
+			content: attachment?.content,
+			type: attachment?.contentType,
+		};
+	});
 	const delivery = await emailService.send(c, { ...params, attachments }, userId, { requirePayloadHash: attachments.length > 0 });
 	const sent = Array.isArray(delivery) ? delivery[0] : delivery;
 	return {
@@ -155,13 +177,15 @@ const cliService = {
 		}
 		if (accountId) conditions.push(eq(email.accountId, accountId));
 		if (keyword) {
+			const pattern = likePattern(keyword);
+			const contains = column => sql`${column} LIKE ${pattern} ESCAPE '\\'`;
 			conditions.push(or(
-				like(email.subject, `%${keyword}%`),
-				like(email.sendEmail, `%${keyword}%`),
-				like(email.toEmail, `%${keyword}%`),
-				like(email.name, `%${keyword}%`),
-				like(email.text, `%${keyword}%`),
-				like(email.content, `%${keyword}%`)
+				contains(email.subject),
+				contains(email.sendEmail),
+				contains(email.toEmail),
+				contains(email.name),
+				contains(email.text),
+				contains(email.content)
 			));
 		}
 
@@ -224,7 +248,7 @@ const cliService = {
 
 	async getEmail(c, userId, emailId) {
 		const emailRow = await selectOwnedEmail(c, userId, emailId);
-		if (!emailRow) throw new BizError('邮件不存在', 404);
+		if (!emailRow) throw new BizError(t('emailNotFound'), 404);
 		const [accountRow, attList] = await Promise.all([
 			c.env.db.prepare('SELECT email FROM account WHERE account_id = ? AND user_id = ?')
 				.bind(emailRow.accountId, userId).first(),
@@ -245,12 +269,13 @@ const cliService = {
 			from: `${emailRow.name || ''} <${emailRow.sendEmail || ''}>`.trim(),
 			to: emailRow.toEmail,
 			replyTo: emailRow.replyTo,
-			cc: emailRow.cc,
-			bcc: emailRow.bcc,
+			cc: addressList(emailRow.cc),
+			bcc: addressList(emailRow.bcc),
 			subject: emailRow.subject,
 			date: emailRow.createTime,
 			...readable,
 			attachments: attList.map(a => ({
+				...(attachmentIdFromKey(a.key) ? { id: attachmentIdFromKey(a.key) } : {}),
 				filename: a.filename,
 				size: a.size,
 				mimeType: a.mimeType,
@@ -266,12 +291,13 @@ const cliService = {
 		if (!to || !subject) throw new BizError('to and subject are required');
 		const useAccountId = accountId || await resolveCliSender(c, userId, params.requestId);
 		if (!useAccountId) throw new BizError('No email account available');
+		const html = typeof params.html === 'string' && params.html.trim() ? params.html : '';
 		return await sendCliMail(c, userId, {
 			accountId: useAccountId,
 			receiveEmail: typeof to === 'string' ? [to] : to,
 			subject,
 			text: body || '',
-			content: textToHtml(body),
+			content: html || textToHtml(body),
 			cc: cc ?? [],
 			bcc: bcc ?? [],
 			attachments: params.attachments,
@@ -284,7 +310,7 @@ const cliService = {
 		const params = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
 		if (!params.requestId) throw new BizError('requestId is required for idempotent CLI sending.');
 		const original = await selectOwnedEmail(c, userId, emailId);
-		if (!original) throw new BizError('邮件不存在', 404);
+		if (!original) throw new BizError(t('emailNotFound'), 404);
 		if (params.replyAll !== undefined && typeof params.replyAll !== 'boolean') {
 			throw new BizError('replyAll must be a boolean.', 400);
 		}
@@ -298,7 +324,8 @@ const cliService = {
 		if (replyRecipients.length === 0) throw new BizError('No reply recipient is available for this message.', 400);
 		const baseSubject = String(original.subject || '').replace(/^(?:(?:re|回复)\s*[:：]\s*)+/i, '');
 		const replySubject = `Re: ${baseSubject}`;
-		const quoteHeader = `\n\n--- Original message ---\nFrom: ${original.name || original.sendEmail}\nDate: ${original.createTime}\nSubject: ${original.subject}\n\n`;
+		const quoteFrom = original.name ? `${original.name} <${original.sendEmail}>` : original.sendEmail;
+		const quoteHeader = `\n\n--- Original message ---\nFrom: ${quoteFrom}\nDate: ${original.createTime}\nSubject: ${original.subject}\n\n`;
 		const originalBody = readableMailBody(original).body;
 		const body = (params.body || '') + quoteHeader + (originalBody ? `> ${originalBody.split('\n').join('\n> ')}` : '');
 		const originalAccount = await accountService.selectOwnedById(c, original.accountId, userId);
@@ -321,7 +348,7 @@ const cliService = {
 
 	async markEmailRead(c, userId, emailId, params) {
 		const id = Number(emailId);
-		if (!await selectOwnedEmail(c, userId, id)) throw new BizError('邮件不存在', 404);
+		if (!await selectOwnedEmail(c, userId, id)) throw new BizError(t('emailNotFound'), 404);
 		if (params?.unread === true) {
 			await emailService.setUnread(c, { emailIds: [id] }, userId);
 		} else {
@@ -331,8 +358,45 @@ const cliService = {
 
 	async deleteEmail(c, userId, emailId) {
 		const id = Number(emailId);
-		if (!await selectOwnedEmail(c, userId, id)) throw new BizError('邮件不存在', 404);
+		if (!await selectOwnedEmail(c, userId, id)) throw new BizError(t('emailNotFound'), 404);
 		await emailService.delete(c, { emailIds: String(id) }, userId);
+	},
+
+	async listAttachments(c, userId, query = {}) {
+		const data = await savedAttachmentService.list(c, userId, { before: query.before, q: query.q });
+		return {
+			available: data.available,
+			unavailableReason: data.unavailableReason || null,
+			items: data.items,
+			nextBefore: data.nextBefore
+		};
+	},
+
+	async uploadAttachments(c, userId, files) {
+		return await savedAttachmentService.uploadMany(c, userId, files);
+	},
+
+	async deleteAttachment(c, userId, value) {
+		await savedAttachmentService.remove(c, userId, value);
+	},
+
+	async getAttachment(c, userId, value, { includeContent = false } = {}) {
+		const attachment = await savedAttachmentService.open(c, userId, value);
+		const data = {
+			id: attachment.id,
+			filename: attachment.filename,
+			size: attachment.size,
+			contentType: attachment.contentType,
+			url: `/api/cli/attachments/${encodeURIComponent(attachment.id)}`
+		};
+		if (includeContent) {
+			if (attachment.size > MAX_INLINE_DOWNLOAD_BYTES) {
+				throw new BizError('Attachment is larger than 1 MiB; download it from the attachment URL instead.', 400);
+			}
+			const bytes = new Uint8Array(await new Response(attachment.body).arrayBuffer());
+			data.content = fileUtils.uint8ArrayToBase64(bytes);
+		}
+		return data;
 	}
 };
 

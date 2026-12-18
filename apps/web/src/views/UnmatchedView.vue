@@ -43,7 +43,14 @@
           </section>
           <div v-if="detail.attachments?.length" class="attachments">
             <strong>{{ t('mailAttachments') }}</strong>
-            <ul><li v-for="item in detail.attachments" :key="item.attachmentId">{{ item.name || '#' + item.attachmentId }}</li></ul>
+            <ul>
+              <li v-for="item in detail.attachments" :key="item.attachmentId">
+                <span>{{ item.name || '#' + item.attachmentId }}</span>
+                <el-button size="small" text tag="a" :href="attachmentUrl(item)" :download="item.name || 'attachment'">
+                  {{ t('downloadAttachment') }}
+                </el-button>
+              </li>
+            </ul>
           </div>
         </template>
         <template #footer>
@@ -64,6 +71,7 @@ import { Icon } from '@iconify/vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ShadowHtml from '@/components/shadow-html/index.vue'
 import { unmatchedList, unmatchedDetail, unmatchedDelete } from '@/request/unmatched.js'
+import { unmatchedAttachmentDownloadUrl } from '@/utils/attachment-library.js'
 
 const { t } = useI18n()
 const messages = ref([])
@@ -75,7 +83,12 @@ const opening = ref(null)
 const detail = ref(null)
 const detailVisible = ref(false)
 const deleting = ref(false)
+const attachmentBase = import.meta.env.VITE_BASE_URL || '/api'
 let latestRequest = 0
+
+function attachmentUrl(item) {
+  return unmatchedAttachmentDownloadUrl(detail.value?.emailId, item.attachmentId, attachmentBase)
+}
 
 async function loadList() {
   const request = ++latestRequest

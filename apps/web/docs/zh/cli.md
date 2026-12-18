@@ -18,8 +18,8 @@ Authorization: Bearer <YOUR_CLI_TOKEN>
 
 | scope | 允许的操作 | 覆盖接口 |
 | --- | --- | --- |
-| `mail:read` | 读取邮箱概况、邮件与附件 | `GET /cli/overview`、`GET /cli/accounts`、`/cli/emails`、`/cli/emails/:id`、`/cli/attachments/:key` |
-| `mail:send` | 发送新邮件、回复邮件 | `POST /cli/emails/send`、`/cli/emails/:id/reply` |
+| `mail:read` | 读取邮箱概况、邮件与附件，浏览与下载附件库 | `GET /cli/overview`、`GET /cli/accounts`、`/cli/emails`、`/cli/emails/:id`、`GET /cli/attachments`、`GET /cli/attachments/:id`、`/cli/attachments/:key` |
+| `mail:send` | 发送新邮件、回复邮件、上传与删除附件库文件 | `POST /cli/emails/send`、`/cli/emails/:id/reply`、`POST /cli/attachments`、`DELETE /cli/attachments/:id` |
 | `mail:modify` | 标记已读/未读、移入废纸篓 | `PUT /cli/emails/:id/read`、`DELETE /cli/emails/:id` |
 | `webhook:manage` | 管理收件 Webhook | `/cli/webhooks/*` 全部接口 |
 
@@ -64,15 +64,19 @@ curl 'https://mail.example.com/api/cli/emails?page=1&size=20&type=0&accountId=1'
 | GET | https://mail.example.com/api/cli/overview | `mail:read` | 用户发信额度、默认发件与邮箱级状态/未读数 |
 | GET | https://mail.example.com/api/cli/emails | `mail:read` | 查询邮件列表 |
 | GET | https://mail.example.com/api/cli/emails/:id | `mail:read` | 邮件纯文本正文与附件元信息 |
-| GET | https://mail.example.com/api/cli/attachments/:key | `mail:read` | 下载附件，继续携带 Bearer Token |
-| POST | https://mail.example.com/api/cli/emails/send | `mail:send` | 发送纯文本邮件，可带附件 |
+| GET | https://mail.example.com/api/cli/attachments | `mail:read` | 列出附件库文件，支持 `before` 游标与 `q` 文件名搜索 |
+| GET | https://mail.example.com/api/cli/attachments/:id | `mail:read` | 下载附件库文件或自己邮件中的普通附件（`:id` 为文件内部 ID） |
+| POST | https://mail.example.com/api/cli/attachments | `mail:send` | 上传一个或多个文件到附件库，返回内部 ID（JSON 或 multipart） |
+| DELETE | https://mail.example.com/api/cli/attachments/:id | `mail:send` | 删除附件库中的上传文件；不影响已发送邮件里的副本 |
+| GET | https://mail.example.com/api/cli/attachments/:key | `mail:read` | 按附件 key 下载邮件附件，继续携带 Bearer Token |
+| POST | https://mail.example.com/api/cli/emails/send | `mail:send` | 发送邮件，可带内联或附件库引用的附件 |
 | POST | https://mail.example.com/api/cli/emails/:id/reply | `mail:send` | 回复并引用原邮件，可带附件 |
 | PUT | https://mail.example.com/api/cli/emails/:id/read | `mail:modify` | 标记已读；可选 JSON Body `{"unread":true}` 标记为未读 |
 | DELETE | https://mail.example.com/api/cli/emails/:id | `mail:modify` | 移入废纸篓（软删除） |
 
 `/cli/webhooks/*` 的全部接口需要 `webhook:manage`，详见下文收件 Webhook。
 
-默认配置按用户共享频控：查询、读取、标记与删除等共用 EMAIL_RATE_LIMITER（60 次/分钟），发送与回复共用 SEND_RATE_LIMITER（10 次/分钟），同用户的相关 Web 操作也计入对应额度。实际取决于实例绑定配置；未绑定时使用应用回落频控，不能把这些数字当作每个接口的独立额度。
+默认配置按用户共享频控：CLI 查询、读取、标记与删除等共用 CLI_RATE_LIMITER（120 次/分钟），附件库上传、删除与附件下载共用 EMAIL_RATE_LIMITER（60 次/分钟），发送与回复共用 SEND_RATE_LIMITER（10 次/分钟）；同用户的相关 Web 操作也计入对应额度。实际取决于实例绑定配置；**缺少所需的原生限流绑定时接口直接返回 503，不会回退到应用内频控**，不能把这些数字当作每个接口的独立额度。
 
 ## 邮箱概览
 
@@ -125,9 +129,30 @@ curl 'https://mail.example.com/api/cli/emails?page=1&size=20&type=0&accountId=1'
 }
 ```
 
-邮件详情新增原 MIME 纯文本 `text`、`bodySource`（html 或 text）。`body` 有可读 HTML 时优先转换 HTML，保留段落、列表及链接目标；否则使用 text。不会加载远程内容、执行 HTML 或识别图片文字。附件包含 `filename`、`size`、`mimeType`、`url`；相对 `url` 使用邮箱站点地址拼接，继续携带 Token 下载。
+邮件详情新增原 MIME 纯文本 `text`、`bodySource`（html 或 text）。`body` 有可读 HTML 时优先转换 HTML，保留段落、列表及链接目标；否则使用 text。不会加载远程内容、执行 HTML 或识别图片文字。附件包含 `filename`、`size`、`mimeType`、`url`；可推导出内部 ID 的普通附件还会返回 `id`，可直接用于附件库引用或 `GET /cli/attachments/:id` 下载。相对 `url` 使用邮箱站点地址拼接，继续携带 Token 下载。
 
 增量补查从 `afterId=0&page=1` 开始，处理完一页再持久化 `nextAfterId`，随后用新游标继续请求 `page=1`。空列表或游标未前进时结束本轮，稍后再查。若较早邮件仍保存附件，`scanPending=true`，游标不会越过它；较晚邮件可能重复返回，按邮件 ID 去重。afterId 模式只允许 page=1。省略 afterId 时仍按 ID 降序。未读状态会变化，补齐所有邮件时不要加 unread 过滤。
+
+## 附件库与附件引用
+
+附件库让 Web、CLI 与 MCP 共用同一份文件，避免每次发信重复上传 Base64：
+
+- `POST /cli/attachments` 上传文件并返回 `{ "items": [{ "id": "…", "filename": "report.pdf", "size": 1234, "contentType": "application/pdf" }] }`。JSON 可传 `{"files":[{ "filename", "content", "contentType" }]}` 或单个文件对象；也可以直接使用 `multipart/form-data`，重复的 `file` 字段会一次上传多个文件。每次最多 10 个，单个最多 10 MiB，合计最多 20 MiB，请求体上限 32 MiB。`id` 是文件内部 ID，在列表、下载、删除与发信引用中通用。
+- `GET /cli/attachments` 列出附件库上传的文件，按时间倒序，每页 30 条；`before` 传入上一页返回的 `nextBefore`，`q` 按文件名子串搜索（最多 128 字节，`%`、`_` 按字面匹配）。响应包含 `available`、`unavailableReason`、`items` 与 `nextBefore`；实例未升级或未绑定 R2 时 `available` 为 false。
+- `GET /cli/attachments/:id` 下载附件库文件，或下载自己邮件中的普通附件（含已发送副本）；内嵌正文图片（type=1）不可引用也不可下载。响应始终以附件形式下载并带 `Cache-Control: private, no-store`。附件库文件不通过通用 `/attachment/:key` 路由提供。
+- `DELETE /cli/attachments/:id` 仅删除附件库中的上传文件；已发送邮件里的附件副本会保留，旧引用仍可继续发信。
+- Web 端个人设置/写信页的「附件库」使用同一批数据：上传、搜索、重命名、下载、删除，并可将已有文件直接加入邮件。
+
+发信与回复的 `attachments` 数组支持两种项，可混用：
+
+```json
+{"attachments":[
+  {"attachmentId":"3f2b0c1e-…"},
+  {"filename":"inline.txt","content":"SGVsbG8K","contentType":"text/plain"}
+]}
+```
+
+引用项只写 `attachmentId`（旧字段 `savedAttachmentId` 仍兼容）；同一邮件内重复引用同一 ID 返回 400，文件不存在或不属于当前用户返回 404。引用文件发送时会复用原文件内容复制到邮件，不会重新上传 R2；邮件附件上限仍为 10 个、合计 20 MiB（内联与引用合并计算）。`filename` 等附加字段在引用项中会被忽略，以附件库记录为准。
 
 ## 收件 Webhook
 
@@ -168,9 +193,9 @@ URL 仅接受公网 HTTPS 域名与 443 端口，不接受 IP 字面量、内网
 
 ## 发送与回复
 
-新邮件必须提供 `to`、`subject`、纯文本 `body` 和 `requestId`。`to` 可为单个地址或地址数组，`cc`、`bcc` 为可选地址数组，合计最多 20 个去重地址。`accountId` 可指定发件邮箱，省略时使用网页个人设置中的默认发件地址。未设置或该地址无法使用时，优先选可用的主邮箱，其次选其他可用邮箱。
+新邮件必须提供 `to`、`subject`、纯文本 `body` 和 `requestId`。`to` 可为单个地址或地址数组，`cc`、`bcc` 为可选地址数组，合计最多 20 个去重地址。`accountId` 可指定发件邮箱，省略时使用网页个人设置中的默认发件地址。未设置或该地址无法使用时，优先选可用的主邮箱，其次选其他可用邮箱。可选 `html` 字段传入 HTML 正文（非空时替代由 `body` 生成的 HTML；`body` 仍作为纯文本备份）。
 
-新邮件和回复均支持可选的 `attachments` 数组。每项提供 `filename`、Base64 编码的文件内容 `content`，以及可选的 MIME 类型 `contentType`（默认为 `application/octet-stream`）。每封最多 10 个附件，解码后单件最多 10 MiB、合计最多 20 MiB。完整请求最多 32 MiB，发信通道还可能有更低的上限。CLI 附件和 Cc/Bcc 使用数据库补丁 329。详见[发信配置](/docs/zh/sending)。
+新邮件和回复均支持可选的 `attachments` 数组。每项可以是内联文件，提供 `filename`、Base64 编码的文件内容 `content`，以及可选的 MIME 类型 `contentType`（默认为 `application/octet-stream`）；也可以是附件库引用 `{"attachmentId":"…"}`（见上文附件库）。每封最多 10 个附件，解码后单件内联文件最多 10 MiB、合计最多 20 MiB。完整请求最多 32 MiB，发信通道还可能有更低的上限。CLI 附件、附件库与 Cc/Bcc 使用数据库补丁 329。详见[发信配置](/docs/zh/sending)。
 
 回复默认采用原有单独回复规则；传 `"replyAll":true` 使用Reply-To和原To/Cc，并排除自己的地址；不自动添加Bcc。发件人的详情保留自己的Bcc，收件人的详情不返回Bcc。删除进入30天回收站，可在网页恢复。相同requestId复用不同收件人、正文或附件会返回409，重试必须保持原请求内容。
 
@@ -205,13 +230,20 @@ status 是数字：0 收件、1 已发送、2 已送达、3 退信、4 投诉、
 | `mailbox_overview` | `mail:read` | 无参数；返回与 `GET /cli/overview` 相同的数据 |
 | `list_emails` | `mail:read` | `accountId`、`type`、`unread`、`q`、`afterId`、`page`、`size`、`hasAtt`，语义与 `GET /cli/emails` 一致 |
 | `read_email` | `mail:read` | `emailId`；返回正文、附件元信息与归属，不改变已读状态 |
+| `list_attachments` | `mail:read` | 可选 `q`、`before`；列出附件库文件，返回与 `GET /cli/attachments` 相同的数据 |
+| `download_attachment` | `mail:read` | `attachmentId` 必填，可选 `includeContent`；返回文件名、大小、类型、下载 URL，`includeContent=true` 时附带 Base64 内容（仅限 1 MiB 以内） |
 | `mark_email_read` | `mail:modify` | `emailId`，可选 `unread`（默认 false 标已读，true 标未读） |
-| `send_email` | `mail:send` | `to`、`subject`、`body` 必填；可选 `cc`、`bcc`、`accountId`、`requestId`、`attachments`；省略 `accountId` 使用默认发件，省略 `requestId` 自动生成 |
+| `delete_email` | `mail:modify` | `emailId`；移入废纸篓（软删除） |
+| `send_email` | `mail:send` | `to`、`subject`、`body` 必填；可选 `html`、`cc`、`bcc`、`accountId`、`requestId`、`attachments`；省略 `accountId` 使用默认发件，省略 `requestId` 自动生成 |
 | `reply_email` | `mail:send` | `emailId` 必填；可选 `body`、`replyAll`、`cc`、`bcc`、`requestId`、`attachments`；沿用原邮件所属邮箱，不接受切换回复身份的参数 |
+| `upload_attachment` | `mail:send` | `filename`、Base64 `content` 必填，可选 `contentType`；上传单个文件到附件库并返回其 `id` 等元信息 |
+| `delete_attachment` | `mail:send` | `attachmentId`；删除附件库中的上传文件（不影响已发送副本） |
+
+`attachments` 每项为 `{"attachmentId":"…"}` 引用或 `{"filename","content","contentType"}` 内联文件，规则与 CLI 发信一致（最多 10 个、内联单个 10 MiB、合计 20 MiB）。MCP 参数按 schema 严格校验：引用项只接受 `attachmentId`（不接受旧字段 `savedAttachmentId` 或附加字段），内联项只接受 `filename`、`content`、`contentType`；需要旧字段兼容时请使用 HTTP CLI。
 
 `tools/list` 只返回当前 Token 权限范围内的工具；`tools/call` 会再次校验权限，缺少权限返回 JSON-RPC 错误码 `-32003` 与所需 scope。未知工具或参数类型错误返回 `-32602`。
 
-工具执行失败（如邮件不存在、参数校验失败、频控）以 MCP 工具错误返回：`result.isError` 为 true，文本内容是 `{"error":"...","status":400}` 形式的 JSON。附件下载仍使用 `GET /cli/attachments/:key` 并携带同一 Token。MCP v1 不提供删除、Webhook 管理或邮箱管理工具。
+工具执行失败（如邮件不存在、参数校验失败、频控）以 MCP 工具错误返回：`result.isError` 为 true，文本内容是 `{"error":"...","status":400}` 形式的 JSON。附件下载可使用 `download_attachment`，或使用 `GET /cli/attachments/:id`（附件库/普通附件）与 `GET /cli/attachments/:key`（按 key）并携带同一 Token。MCP 提供邮件删除与附件库工具；Webhook 管理与邮箱管理仍仅在 CLI/Web 提供。
 
 ## Agent 指令
 
@@ -230,6 +262,8 @@ status 是数字：0 收件、1 已发送、2 已送达、3 退信、4 投诉、
 | 404 | 邮件或附件不存在或当前用户无权访问 |
 | 409 | 同一 requestId 正在处理或结果暂不确定；等待并核对已发送，复用原值重试，不换新值盲目重发 |
 | 429 | 触发频控，退避等待后重试 |
-| 503 | 发信通道暂不可用或服务维护，稍后重试并复用 requestId |
+| 503 | 发信通道暂不可用、缺少必需的原生限流绑定或服务维护；稍后重试并复用 requestId |
+
+错误消息按请求头 `Accept-Language` 本地化（支持 `zh` 与 `en`，缺省为中文）；脚本应按 HTTP 状态码与 `code` 处理，不要匹配固定文案。
 
 请勿将 Token 写入公开仓库、文档链接或分享的命令。

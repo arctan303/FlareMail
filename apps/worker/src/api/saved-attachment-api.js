@@ -5,6 +5,7 @@ import securityService from '../service/security-service';
 import { savedAttachmentService } from '../service/saved-attachment-service';
 import { t } from '../i18n/i18n';
 import { readLimitedJson } from '../utils/req-utils';
+import { attachmentHeaders } from '../utils/attachment-response';
 import { sendLimits } from '../utils/send-validator';
 
 const path = '/my/saved-attachments';
@@ -25,6 +26,24 @@ app.post(path, async c => {
 	const data = await savedAttachmentService.upload(c, userContext.getUserId(c), input);
 	c.header('Cache-Control', 'private, no-store');
 	return c.json(result.ok(data));
+});
+
+app.patch(`${path}/:id`, async c => {
+	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'saved-attachment-rename', 30);
+	const input = await readLimitedJson(c, 4096, {
+		tooLargeMessage: t('savedAttachmentInvalid'), invalidMessage: t('savedAttachmentInvalid'),
+	});
+	const data = await savedAttachmentService.rename(c, userContext.getUserId(c), c.req.param('id'), input);
+	c.header('Cache-Control', 'private, no-store');
+	return c.json(result.ok(data));
+});
+
+app.get(`${path}/:id/content`, async c => {
+	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'saved-attachment-download', 60);
+	const attachment = await savedAttachmentService.open(c, userContext.getUserId(c), c.req.param('id'));
+	return new Response(attachment.body, {
+		headers: attachmentHeaders(attachment.filename, attachment.contentType, { forceDownload: true })
+	});
 });
 
 app.delete(`${path}/:id`, async c => {

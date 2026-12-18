@@ -4,6 +4,8 @@ import {useUiStore} from "@/store/ui.js";
 import {useSettingStore} from "@/store/setting.js";
 import {cvtR2Url} from "@/utils/convert.js";
 import {hasAuthenticatedSession} from "@/utils/session-state.js";
+import {canAccessRoute} from "@/utils/route-permission.js";
+import {useUserStore} from "@/store/user.js";
 import {authenticatedLoginTarget} from "@/utils/oauth-return.js";
 import {applyBrandToDocument} from '@/utils/brand.js';
 import i18n from '@/i18n/index.js';
@@ -78,7 +80,8 @@ const routes = [
                 meta: {
                     title: 'unmatched',
                     name: 'unmatched',
-                    menu: true
+                    menu: true,
+                    perm: 'setting:query'
                 }
             },
         ]
@@ -152,6 +155,13 @@ router.beforeEach((to, from, next) => {
             return
         }
         return next({ path: '/' })
+    }
+
+    if (authenticated && to.meta?.perm) {
+        const permKeys = useUserStore().user.permKeys
+        if (!canAccessRoute(to.meta, permKeys)) {
+            return next({ path: '/inbox' })
+        }
     }
 
     next()

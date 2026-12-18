@@ -216,12 +216,12 @@ describe.sequential('MCP thin adapter', () => {
 			return response.body.result.tools;
 		};
 		const names = tools => tools.map(tool => tool.name);
-		expect(names(await list(readToken))).toEqual(['mailbox_overview', 'list_emails', 'read_email']);
-		expect(names(await list(sendToken))).toEqual(['send_email', 'reply_email']);
-		expect(names(await list(modifyToken))).toEqual(['mark_email_read']);
+		expect(names(await list(readToken))).toEqual(['mailbox_overview', 'list_emails', 'read_email', 'list_attachments', 'download_attachment']);
+		expect(names(await list(sendToken))).toEqual(['send_email', 'reply_email', 'upload_attachment', 'delete_attachment']);
+		expect(names(await list(modifyToken))).toEqual(['mark_email_read', 'delete_email']);
 		expect(names(await list(webhookToken))).toEqual([]);
 		const all = await list(allToken);
-		expect(names(all)).toEqual(['mailbox_overview', 'list_emails', 'read_email', 'mark_email_read', 'send_email', 'reply_email']);
+		expect(names(all)).toEqual(['mailbox_overview', 'list_emails', 'read_email', 'list_attachments', 'download_attachment', 'mark_email_read', 'delete_email', 'send_email', 'reply_email', 'upload_attachment', 'delete_attachment']);
 		for (const tool of all) {
 			expect(Object.keys(tool).sort()).toEqual(['description', 'inputSchema', 'name']);
 			expect(tool.inputSchema.type).toBe('object');
@@ -246,7 +246,7 @@ describe.sequential('MCP thin adapter', () => {
 		expect(deniedMark.body.error.code).toBe(-32003);
 		expect(deniedMark.body.error.message).toContain('mail:modify');
 
-		const unknown = await callTool('delete_email', { emailId: incomingId }, allToken);
+		const unknown = await callTool('nonexistent_tool', { emailId: incomingId }, allToken);
 		expect(unknown.body.error.code).toBe(-32602);
 		expect(unknown.body.error.message).toContain('Unknown tool');
 
@@ -308,7 +308,7 @@ describe.sequential('MCP thin adapter', () => {
 		const invalidIncremental = toolError((await callTool('list_emails', { accountId: primaryId, afterId: incomingId, page: 2 }, readToken)).body);
 		expect(invalidIncremental.status).toBe(400);
 
-		const limited = toolError((await callTool('mailbox_overview', {}, readToken, { ...runtime, EMAIL_RATE_LIMITER: { limit: async () => ({ success: false }) } })).body);
+		const limited = toolError((await callTool('mailbox_overview', {}, readToken, { ...runtime, CLI_RATE_LIMITER: { limit: async () => ({ success: false }) } })).body);
 		expect(limited.status).toBe(429);
 	});
 
@@ -327,7 +327,7 @@ describe.sequential('MCP thin adapter', () => {
 		expect((await env.db.prepare('SELECT unread FROM email WHERE email_id = ?').bind(incomingId).first()).unread).toBe(0);
 
 		const foreign = toolError((await callTool('read_email', { emailId: outsiderEmailId }, readToken)).body);
-		expect(foreign).toEqual({ error: '邮件不存在', status: 404 });
+		expect(foreign).toEqual({ error: 'Email not found.', status: 404 });
 	});
 
 	it('marks a message read or unread through mark_email_read', async () => {
@@ -364,6 +364,73 @@ describe.sequential('MCP thin adapter', () => {
 
 		const invalidRecipient = toolError((await callTool('send_email', { to: 'not-an-address', subject: 'bad', body: 'bad' }, allToken)).body);
 		expect(invalidRecipient.status).toBe(400);
+	});
+
+	it('uploads, lists, downloads and deletes library files and deletes messages through MCP', async () => {
+		const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+		const deniedUpload = await callTool('upload_attachment', { filename: 'x.txt', content: 'eA==' }, readToken);
+		expect(deniedUpload.body.error.code).toBe(-32003);
+		expect(deniedUpload.body.error.message).toContain('mail:send');
+		const deniedDeleteAttachment = await callTool('delete_attachment', { attachmentId: crypto.randomUUID() }, readToken);
+		expect(deniedDeleteAttachment.body.error.code).toBe(-32003);
+		const deniedDeleteEmail = await callTool('delete_email', { emailId: incomingId }, readToken);
+		expect(deniedDeleteEmail.body.error.code).toBe(-32003);
+
+		const uploaded = toolData((await callTool('upload_attachment', { filename: 'mcp-lib.txt', content: 'aGVsbG8=', contentType: 'text/plain' }, sendToken)).body);
+		expect(uploaded).toMatchObject({ filename: 'mcp-lib.txt', size: 5, contentType: 'text/plain' });
+		expect(uploaded.id).toMatch(uuid);
+
+		const listed = toolData((await callTool('list_attachments', { q: 'mcp-lib' }, readToken)).body);
+		expect(listed).toMatchObject({ available: true, unavailableReason: null });
+		expect(listed.items.map(item => item.id)).toEqual([uploaded.id]);
+
+		const metadata = toolData((await callTool('download_attachment', { attachmentId: uploaded.id }, readToken)).body);
+		expect(metadata).toEqual({
+			id: uploaded.id,
+			filename: 'mcp-lib.txt',
+			size: 5,
+			contentType: 'text/plain',
+			url: `/api/cli/attachments/${uploaded.id}`
+		});
+		const withContent = toolData((await callTool('download_attachment', { attachmentId: uploaded.id, includeContent: true }, readToken)).body);
+		expect(withContent.content).toBe('aGVsbG8=');
+
+		const largeId = crypto.randomUUID();
+		const largeSize = 1024 * 1024 + 1;
+		await env.r2.put(`attachments/${largeId}`, new Uint8Array(largeSize));
+		await env.db.prepare(`INSERT INTO attachments(user_id,email_id,account_id,key,filename,mime_type,size,type)
+			VALUES (?,0,0,?,?,?,?,2)`)
+			.bind(ownerId, `attachments/${largeId}`, 'large.bin', 'application/octet-stream', largeSize).run();
+		const tooLarge = toolError((await callTool('download_attachment', { attachmentId: largeId, includeContent: true }, readToken)).body);
+		expect(tooLarge.status).toBe(400);
+		expect(tooLarge.error).toContain('1 MiB');
+
+		const sent = toolData((await callTool('send_email', {
+			to: OUTSIDER,
+			subject: 'MCP library reference',
+			body: 'plain body',
+			html: '<p>rich body</p>',
+			requestId: 'mcp_library_send_0001',
+			attachments: [{ attachmentId: uploaded.id }]
+		}, allToken)).body);
+		const sentRow = await env.db.prepare('SELECT text, content FROM email WHERE email_id = ?').bind(sent.id).first();
+		expect(sentRow.text).toContain('plain body');
+		expect(sentRow.content).toContain('<p>rich body</p>');
+		const sentAttachments = (await env.db.prepare('SELECT filename, mime_type AS mimeType FROM attachments WHERE email_id = ?')
+			.bind(sent.id).all()).results;
+		expect(sentAttachments).toEqual([{ filename: 'mcp-lib.txt', mimeType: 'text/plain' }]);
+
+		const deleted = toolData((await callTool('delete_attachment', { attachmentId: uploaded.id }, sendToken)).body);
+		expect(deleted).toEqual({ id: uploaded.id, deleted: true });
+		expect(toolData((await callTool('list_attachments', { q: 'mcp-lib' }, readToken)).body).items).toEqual([]);
+		const deleteAgain = toolError((await callTool('delete_attachment', { attachmentId: uploaded.id }, sendToken)).body);
+		expect(deleteAgain.status).toBe(404);
+
+		const removed = toolData((await callTool('delete_email', { emailId: incomingId }, modifyToken)).body);
+		expect(removed).toEqual({ id: incomingId, deleted: true });
+		expect((await env.db.prepare('SELECT is_del FROM email WHERE email_id = ?').bind(incomingId).first()).is_del).toBe(1);
+		const deleteMissing = toolError((await callTool('delete_email', { emailId: incomingId }, modifyToken)).body);
+		expect(deleteMissing.status).toBe(404);
 	});
 
 	it('replies with the original mailbox and rejects switching reply identity', async () => {

@@ -48,7 +48,7 @@
           </div>
           <div class="asset-actions">
             <el-button size="small" :loading="faviconUploading" :disabled="saving || uploading" @click="faviconInput?.click()">{{ $t('sysBrandUploadIcon') }}</el-button>
-            <input ref="faviconInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="onFaviconFile" />
+            <input ref="faviconInput" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden @change="onFaviconFile" />
             <el-button size="small" link @click="clearFavicon">{{ $t('restoreDefaults') }}</el-button>
           </div>
           <label class="field-label" for="brand-icon-url">{{ $t('sysBrandImageUrl') }}</label>
@@ -209,8 +209,9 @@ function clearFavicon() {
   faviconFailed.value = false
 }
 
-function checkFile(file) {
-  if (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+function checkFile(file, { allowSvg = false } = {}) {
+  const isSvg = Boolean(file) && (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || ''))
+  if (!file || (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) && !(allowSvg && isSvg))) {
     throw new Error(t('sysErrImageType'))
   }
   if (file.size > 512 * 1024) throw new Error(t('sysErrImageTooLarge'))
@@ -282,7 +283,8 @@ async function onFaviconFile(event) {
   clearFeedback()
   faviconUploading.value = true
   try {
-    const image = await checkFile(file)
+    const image = await checkFile(file, { allowSvg: true })
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error(t('sysErrImageDecode'))
     if (Math.max(image.naturalWidth, image.naturalHeight) > 2048) throw new Error(t('sysErrImageTooWide'))
     const body = new FormData()
     body.append('type', 'favicon')

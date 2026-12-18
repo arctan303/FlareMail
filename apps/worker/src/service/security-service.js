@@ -31,21 +31,16 @@ const securityService = {
 		const identity = Number.isInteger(userId) && userId > 0 ? `user:${userId}` : `ip:${ip}`;
 		const binding = c.env[bindingName];
 
-		if (binding?.limit) {
-			const result = await binding.limit({ key: identity });
-			if (!result.success) {
-				throw new BizError(t('rateLimitExceeded') || '请求过于频繁，请稍后再试', 429);
-			}
-			return;
+		// Fail closed when the native rate-limit binding is missing. The old KV
+		// fallback was a non-atomic read-then-write counter that could be raced
+		// past and silently disabled every protected route on misconfigured deploys.
+		if (!binding?.limit) {
+			throw new BizError(t('rateLimitUnavailable') || 'Rate limiting is unavailable. Try again later.', 503);
 		}
-
-		const window = Math.floor(Date.now() / 60000);
-		const key = `${KvConst.RATE_LIMIT}${fallbackPrefix}:${identity}:${window}`;
-		const current = Number(await c.env.kv.get(key) || 0);
-		if (current >= limit) {
+		const result = await binding.limit({ key: identity });
+		if (!result.success) {
 			throw new BizError(t('rateLimitExceeded') || '请求过于频繁，请稍后再试', 429);
 		}
-		await c.env.kv.put(key, String(current + 1), { expirationTtl: 120 });
 	},
 
 	async loginFailureCount(c) {

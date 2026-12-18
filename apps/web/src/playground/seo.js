@@ -54,10 +54,10 @@ function metadataElements(metadata) {
         og('og:description', metadata.description), og('og:url', metadata.url),
         og('og:locale', metadata.lang === 'zh' ? 'zh_CN' : 'en_US'),
         og('og:locale:alternate', metadata.lang === 'zh' ? 'en_US' : 'zh_CN'),
-        og('og:image', metadata.origin + '/mail-pwa-512.png'), og('og:image:type', 'image/png'),
+        og('og:image', metadata.origin + '/favicon-512.png'), og('og:image:type', 'image/png'),
         og('og:image:width', '512'), og('og:image:height', '512'), og('og:image:alt', 'FlareMail'),
         meta('twitter:card', 'summary'), meta('twitter:title', metadata.title),
-        meta('twitter:description', metadata.description), meta('twitter:image', metadata.origin + '/mail-pwa-512.png'),
+        meta('twitter:description', metadata.description), meta('twitter:image', metadata.origin + '/favicon-512.png'),
         meta('twitter:image:alt', 'FlareMail'),
     ];
     if (metadata.canonical) elements.push(['link', {rel:'canonical', href:metadata.canonical}]);

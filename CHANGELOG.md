@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### 新增与改进 / Added and improved
+
+- 统一站点图标来源为 `favicon.svg`：默认黑底圆角白信封，自动派生 192×192 与 512×512 PNG 供浏览器、PWA 与 iOS 主屏图标使用；上传自定义图标同样替换并派生 PNG，清理旧的 ico/png 残留文件。
+- Unified site icons on favicon.svg (black rounded square with white envelope by default) and derive 192×192 and 512×512 PNGs for browser, PWA and iOS home-screen use; uploaded custom icons follow the same path and legacy ico/png files were removed.
+- 附件库升级为 Web、CLI、MCP 共用的文件库：上传后获得内部文件 ID，可搜索、重命名、下载、删除，并在发信/回复中通过 `attachmentId` 引用；每封最多 10 个附件、单个内联 10 MiB、合计 20 MiB，引用发送不会重复上传 R2，删除库文件不影响已发送副本。CLI 新增 `GET/POST /cli/attachments`、`GET/DELETE /cli/attachments/:id`，Web 写信页支持批量上传、搜索、重命名、下载与从邮件移除。
+- The attachment library is now shared by Web, CLI and MCP: uploads return an internal file ID that can be searched, renamed, downloaded, deleted and referenced as `attachmentId` when sending or replying. Limits remain 10 attachments, 10 MiB per inline file and 20 MiB total; referenced sends do not re-upload to R2, and deleting a library file keeps sent copies. CLI adds GET/POST /cli/attachments and GET/DELETE /cli/attachments/:id; Web compose supports multi-upload, search, rename, download and removal from a message.
+- MCP 工具扩展至 11 个：新增 `list_attachments`、`download_attachment`、`upload_attachment`、`delete_attachment`、`delete_email`；`send_email`/`reply_email` 支持 `attachmentId` 引用与 `html` 正文，CLI/MCP 读工具与附件库操作使用独立限流额度。
+- MCP expands to 11 tools with list_attachments, download_attachment, upload_attachment, delete_attachment and delete_email; send_email/reply_email accept attachmentId references and an optional html body, with dedicated rate limits for CLI/MCP reads and library operations.
+- CLI 邮件详情返回 `cc`/`bcc` 数组与可推导的附件 `id`，回复引用显示发件人名称，支持 `html` 正文；附件库文件名搜索转义 LIKE 通配符，错误消息按 `Accept-Language` 本地化。
+- CLI message details return cc/bcc arrays and derivable attachment IDs, reply quotes include the sender name, and sends accept an html body; library filename search escapes LIKE wildcards, and errors are localized from Accept-Language.
+- 写信页回复/转发同样可将当前发件地址设为默认；未匹配隔离区详情只展示普通附件并支持管理员下载（始终按附件下载，不内联渲染）。
+
+### 修复 / Fixes
+
+- 缺少必需的原生限流绑定时接口直接返回 503（fail closed），不再回退应用内频控；部署模板、开发与测试 Wrangler 配置（`wrangler.jsonc`、`wrangler.example.toml`、`wrangler-dev.toml`、`wrangler-test.toml`、`wrangler-vitest.toml`）补齐 `CLI_RATE_LIMITER` 与 `BRAND_ASSET_RATE_LIMITER`。
+- Endpoints fail closed with 503 when a required native rate-limit binding is missing instead of falling back to in-app limiting; deployment, dev and test Wrangler configs (wrangler.jsonc, wrangler.example.toml, wrangler-dev.toml, wrangler-test.toml, wrangler-vitest.toml) add CLI_RATE_LIMITER and BRAND_ASSET_RATE_LIMITER.
+- 修复未匹配收件人策略在旧开关关闭时未按 `reject`/`drop`/`quarantine` 生效的问题；站内投递副本显式标记未读，drop 不再产生错误 503 或残留记录。
+- Fixed unmatched-recipient policies not honoring reject/drop/quarantine when the legacy flag is off; internal delivery copies are explicitly unread, and drop no longer produces a 503 or stray rows.
+- 修复手机端主屏/PWA 图标仍显示旧蓝白图标的问题，并移除登录页对已删除 favicon 文件的引用。
+
+### 升级与限制 / Upgrade and limitations
+
+- 实例的 Wrangler 配置需包含 `CLI_RATE_LIMITER`（建议 120/分钟）与 `BRAND_ASSET_RATE_LIMITER`（建议 10/分钟）原生限流绑定；缺失时相关接口返回 503。本轮未新增数据库补丁，附件库仍使用补丁 329 与 R2 绑定。以上为本地改动，尚未部署。
+
 ## v1.1.3 — 2026-12-17
 
 本节覆盖 v1.1.2 之后的公开文档声明、邮件发送与常用附件改进、CLI 多 Token/权限范围与 MCP 接入。

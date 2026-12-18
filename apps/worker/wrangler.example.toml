@@ -86,6 +86,16 @@ name = "OAUTH_USERINFO_RATE_LIMITER"
 namespace_id = "1012"
 simple = { limit = 120, period = 60 }
 
+[[ratelimits]]
+name = "CLI_RATE_LIMITER"
+namespace_id = "1013"
+simple = { limit = 120, period = 60 }
+
+[[ratelimits]]
+name = "BRAND_ASSET_RATE_LIMITER"
+namespace_id = "1014"
+simple = { limit = 10, period = 60 }
+
 # Optional Cloudflare Email Sending (Beta). Configure the sending domain in Cloudflare,
 # add this binding, then select Cloudflare under System settings → Mail.
 # A binding does not automatically change the selected provider. Local dev simulates

@@ -82,6 +82,16 @@ name = "OAUTH_BIND_RATE_LIMITER"
 namespace_id = "1008"
 simple = { limit = 10, period = 60 }
 
+[[ratelimits]]
+name = "CLI_RATE_LIMITER"
+namespace_id = "1013"
+simple = { limit = 120, period = 60 }
+
+[[ratelimits]]
+name = "BRAND_ASSET_RATE_LIMITER"
+namespace_id = "1014"
+simple = { limit = 10, period = 60 }
+
 [triggers]
 crons = ["0 16 * * *", "* * * * *"] # Daily maintenance and webhook retry recovery
 

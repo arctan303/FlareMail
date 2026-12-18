@@ -187,9 +187,35 @@ describe.sequential('suspended domain runtime admission', () => {
 		} else {
 			expect(message.setReject).not.toHaveBeenCalled();
 		}
-		const saved = await env.db.prepare('SELECT user_id, account_id FROM email WHERE to_email=? AND subject=? AND is_del=0')
+		const saved = await env.db.prepare('SELECT user_id, account_id, unread FROM email WHERE to_email=? AND subject=? AND is_del=0')
 			.bind(address, subject).first();
-		expect(saved).toEqual(policy === 'quarantine' ? { user_id: 0, account_id: 0 } : null);
+		expect(saved).toEqual(policy === 'quarantine' ? { user_id: 0, account_id: 0, unread: 0 } : null);
+	});
+
+	it('downloads only active regular attachments of quarantined mail to admins', async () => {
+		const row = await env.db.prepare("INSERT INTO email(user_id,account_id,to_email,text) VALUES (0,0,'unknown@retire.test','quarantine attachment') RETURNING email_id AS id").first();
+		await env.r2.put('attachments/quarantine-regular.txt', new TextEncoder().encode('quarantine bytes'), { httpMetadata: { contentType: 'text/plain' } });
+		const regular = await env.db.prepare(`INSERT INTO attachments(user_id,account_id,email_id,key,filename,mime_type,size,type,status)
+			VALUES (0,0,?,'attachments/quarantine-regular.txt','report.txt','text/html',16,0,0) RETURNING att_id AS id`).bind(row.id).first();
+		await env.db.prepare(`INSERT INTO attachments(user_id,account_id,email_id,key,filename,mime_type,size,type,status)
+			VALUES (0,0,?,'attachments/quarantine-embed.png','inline.png','image/png',4,1,0)`).bind(row.id).run();
+		await env.db.prepare(`INSERT INTO attachments(user_id,account_id,email_id,key,filename,mime_type,size,type,status)
+			VALUES (0,0,?,'attachments/quarantine-deleted.txt','gone.txt','text/plain',4,0,1)`).bind(row.id).run();
+
+		const detail = await api('/unmatched/detail?emailId=' + row.id, { cookie: adminCookie });
+		expect((await detail.json()).data.attachments).toEqual([expect.objectContaining({ attachmentId: regular.id, name: 'report.txt' })]);
+
+		const download = await api(`/unmatched/attachment?emailId=${row.id}&attachmentId=${regular.id}`, { cookie: adminCookie });
+		expect(download.status).toBe(200);
+		expect(await download.text()).toBe('quarantine bytes');
+		expect(download.headers.get('Content-Type')).toBe('application/octet-stream');
+		expect(download.headers.get('Content-Disposition')).toContain('attachment; filename="report.txt"');
+		expect(download.headers.get('X-Content-Type-Options')).toBe('nosniff');
+		expect(download.headers.get('Cache-Control')).toBe('private, no-store');
+
+		expect((await api(`/unmatched/attachment?emailId=${row.id}&attachmentId=${regular.id}`, { cookie: memberCookie })).status).toBe(403);
+		expect((await api(`/unmatched/attachment?emailId=${row.id}&attachmentId=999999`, { cookie: adminCookie })).status).toBe(404);
+		expect((await api(`/unmatched/attachment?emailId=${historyId}&attachmentId=${regular.id}`, { cookie: adminCookie })).status).toBe(404);
 	});
 
 	it('rechecks inbound admission after MIME and recipient processing before starting persistence', async () => {

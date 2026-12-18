@@ -75,6 +75,16 @@ name = "OAUTH_USERINFO_RATE_LIMITER"
 namespace_id = "1012"
 simple = { limit = 120, period = 60 }
 
+[[ratelimits]]
+name = "CLI_RATE_LIMITER"
+namespace_id = "1013"
+simple = { limit = 120, period = 60 }
+
+[[ratelimits]]
+name = "BRAND_ASSET_RATE_LIMITER"
+namespace_id = "1014"
+simple = { limit = 10, period = 60 }
+
 #[[r2_buckets]]
 #binding = "r2"
 #bucket_name = "email"

@@ -1012,7 +1012,7 @@ const en = {
     sysBrandFaviconLabel: 'Site icon (also the desktop app icon)',
     sysBrandUploadIcon: 'Upload icon',
     sysBrandIconUrlPlaceholder: 'Or paste an https://...png / .jpg / .webp URL',
-    sysBrandIconHint: 'The URL must be reachable by the browser, square and at least 192×192; the real size is recorded on save.',
+    sysBrandIconHint: 'Upload PNG, JPEG, WebP or SVG (up to 512 KiB) to generate the 192×192 and 512×512 icons automatically; a URL must be reachable by the browser, square and at least 192×192.',
     sysBrandFaviconVerified: 'Verified size: {width}×{height}',
     sysBrandCopyTitle: 'Sign-in page copy',
     sysBrandCollapse: 'Collapse',

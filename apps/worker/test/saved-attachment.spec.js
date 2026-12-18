@@ -124,7 +124,11 @@ describe.sequential('saved attachments', () => {
 		expect(sentCollection(await retry.json()).emailId).toBe(first.id);
 		const changed = await send(owner, { ...first.payload, attachments: [{ savedAttachmentId: crypto.randomUUID() }] });
 		expect(changed.status).toBe(409);
-		expect((await send(owner, message({ attachments: [attachment] }))).status).toBe(404);
+		// The removed library entry is still reachable through the sent copies that retain its key.
+		const reused = await send(owner, message({ subject: 'Reused after library removal', attachments: [{ savedAttachmentId: id }] }));
+		expect(reused.status).toBe(200);
+		expect(sentCollection(await reused.json()).attList[0].key).toBe(key);
+		expect((await send(owner, message({ attachments: [{ savedAttachmentId: crypto.randomUUID() }] }))).status).toBe(404);
 	});
 
 	it('accepts mixed attachments and validates the combined budget before reading saved objects', async () => {

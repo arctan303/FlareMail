@@ -1,6 +1,7 @@
 import BizError from '../error/biz-error';
 import { assertObjectDeleteQueue } from '../utils/delete-queue-utils';
 import emailService from './email-service';
+import r2Service from './r2-service';
 
 const UNMATCHED_USER_ID = 0;
 const UNMATCHED_ACCOUNT_ID = 0;
@@ -55,10 +56,31 @@ const unmatchedService = {
 			SELECT att_id AS attachmentId, key, filename AS name, size, type
 			FROM attachments
 			WHERE email_id = ? AND user_id = ? AND account_id = ?
+			  AND type = 0 AND status = 0
 		`).bind(id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID).all();
 
 		detail.attachments = attachments.results || [];
 		return detail;
+	},
+
+	async getAttachment(c, emailId, attachmentId) {
+		const id = Number(emailId);
+		const attachment = Number(attachmentId);
+		if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(attachment) || attachment <= 0) {
+			throw new BizError('Attachment not found', 404);
+		}
+		const row = await c.env.db.prepare(`
+			SELECT a.key, a.filename, a.mime_type AS mimeType
+			FROM attachments a
+			JOIN email e ON e.email_id = a.email_id
+			WHERE e.email_id = ? AND e.user_id = ? AND e.account_id = ? AND e.is_del = 0
+			  AND a.att_id = ? AND a.email_id = ? AND a.user_id = ? AND a.account_id = ?
+			  AND a.type = 0 AND a.status = 0
+		`).bind(id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID, attachment, id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID).first();
+		if (!row) throw new BizError('Attachment not found', 404);
+		const object = await r2Service.getObj(c, row.key);
+		if (!object) throw new BizError('Attachment not found', 404);
+		return { filename: row.filename, mimeType: row.mimeType, body: object.body };
 	},
 
 	async delete(c, emailId) {
