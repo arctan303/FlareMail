@@ -26,8 +26,8 @@ app.post('/login', async (c) => {
 		return c.json(result.ok());
 	} catch (error) {
 		if (error instanceof BizError && error.code === 401) {
-			const failureCount = await securityService.recordLoginFailure(c);
-			if (failureCount >= 3 && await securityService.loginTurnstileRequired(c)) {
+			await securityService.recordLoginFailure(c);
+			if (await securityService.loginTurnstileRequired(c)) {
 				throw new BizError(t('turnstileTriggerHint') || '账号或密码错误，请完成人机验证后再试', 428);
 			}
 		}
@@ -36,10 +36,10 @@ app.post('/login', async (c) => {
 });
 
 app.get('/login/security', async (c) => {
-	const { siteKey } = await securityService.getTurnstileConfig(c);
+	const { enabled, siteKey } = await securityService.getTurnstileConfig(c);
 	return c.json(result.ok({
 		turnstileRequired: await securityService.loginTurnstileRequired(c),
-		siteKey,
+		siteKey: enabled ? siteKey : '',
 		oauthEnabled: await oauthService.enabled(c)
 	}));
 });

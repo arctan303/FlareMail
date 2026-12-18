@@ -13,7 +13,6 @@ import sanitizeEmailHtml from '../utils/html-sanitizer';
 import codeExtractor from '../utils/code-extractor';
 import { selectPersistedAdmin } from '../security/admin-identity';
 import { inboundAttachmentLimitReason, inboundRawLimitReason } from '../utils/inbound-mail-limits';
-import webhookService from '../service/webhook-service';
 import managedDomainService from '../service/managed-domain-service';
 import { markExternalIngress } from '../utils/mail-ingress';
 
@@ -170,7 +169,6 @@ export async function email(message, env, ctx) {
 			account ? emailConst.status.RECEIVE : emailConst.status.NOONE,
 			emailRow.emailId
 		);
-		webhookService.kick({ env, executionCtx: ctx }, emailRow.emailId);
 
 		if (
 			!(parsedEmail.headers || []).some(header => String(header.key).toLowerCase() === 'x-flaremail-forwarded' && String(header.value).trim() === '1') &&

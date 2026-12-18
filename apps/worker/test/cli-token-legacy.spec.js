@@ -143,7 +143,7 @@ describe.sequential('CLI tokens on databases without patch 330', () => {
 		expect(after.body.data.tokens[0]).toMatchObject({
 			id: `legacy-${adminId}`,
 			name: 'Default',
-			scopes: ['mail:read', 'mail:send', 'mail:modify', 'webhook:manage'],
+			scopes: ['mail:read', 'mail:send', 'mail:modify'],
 			expiresAt: null,
 		});
 

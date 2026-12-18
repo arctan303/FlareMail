@@ -19,8 +19,7 @@ app.get('/login/oauth/start', async (c) => {
 	if (!(await oauthService.enabled(c))) {
 		throw new BizError('Google login is not configured', 404);
 	}
-	const returnTo = oauthService.safeAuthorizationReturn(c, c.req.query('return_to'));
-	const { state, nonce } = await oauthService.issueState(c, '/login/oauth/callback', null, null, returnTo);
+	const { state, nonce } = await oauthService.issueState(c, '/login/oauth/callback');
 	const url = await oauthService.buildAuthUrl(c, state, nonce, '/login/oauth/callback');
 	return c.redirect(url);
 });
@@ -38,12 +37,12 @@ app.get('/login/oauth/callback', async (c) => {
 	try {
 		const code = c.req.query('code');
 		const state = c.req.query('state');
-		const { sub, returnTo } = await oauthService.verifyCallback(c, code, state, '/login/oauth/callback');
+		const { sub } = await oauthService.verifyCallback(c, code, state, '/login/oauth/callback');
 		const userId = await oauthService.loginByGoogleSub(c, sub);
 		if (!userId) {
 			return c.redirect('/login?oauth_err=unbound');
 		}
-		return c.redirect(returnTo || '/inbox?oauth=1');
+		return c.redirect('/inbox?oauth=1');
 	} catch (error) {
 		if (error instanceof BizError) {
 			const msg = String(error.message || '').toLowerCase();

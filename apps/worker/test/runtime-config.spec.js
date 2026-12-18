@@ -11,14 +11,7 @@ const ADMIN_EMAIL = 'runtime-admin@example.com';
 const ADMIN_PASSWORD = 'runtime-admin-password';
 const MEMBER_EMAIL = 'runtime-member@example.com';
 const MEMBER_PASSWORD = 'runtime-member-password';
-const OAUTH_SECRET = 'runtime-provider-secret';
 const TURNSTILE_SECRET = '1x0000000000000000000000000000000AA';
-const CLIENTS = [{
-	clientId: 'runtime-client',
-	displayName: 'Runtime Client',
-	enabled: true,
-	redirects: [{ redirectUri: 'https://client.example.com/callback', silentFrameAncestor: null }],
-}];
 const allow = { limit: async () => ({ success: true }) };
 
 function context(runtimeEnv = env) {
@@ -82,16 +75,15 @@ async function resetConfiguration() {
 		env.db.prepare(`
 			UPDATE runtime_config
 			SET revision = 0, allowed_origins = '[]',
-				turnstile_site_key = '', turnstile_secret = '', oauth_issuer = '', oauth_secret = '',
-				legacy_imported = 1
+				turnstile_site_key = '', turnstile_secret = '',
+				turnstile_enabled = 0, turnstile_failure_threshold = 3
 			WHERE id = 1
 		`),
 		env.db.prepare(`
 			UPDATE setting
-			SET oauth_provider_enabled = 0, oauth_provider_revision = 0, oauth_provider_clients = ?,
-				site_key = NULL, secret_key = NULL, google_oauth_enabled = 0,
+			SET site_key = NULL, secret_key = NULL, google_oauth_enabled = 0,
 				google_client_id = '', google_client_secret = '', resend_tokens = '{}'
-		`).bind(JSON.stringify(CLIENTS)),
+		`),
 	]);
 }
 
@@ -99,7 +91,7 @@ function coordinatedDatabase(database) {
 	let arrived = 0;
 	let release;
 	const gate = new Promise(resolve => { release = resolve; });
-	const coordinated = sql => /UPDATE\s+(runtime_config|setting)\s+SET[\s\S]*(oauth_secret|oauth_provider_enabled|google_oauth_enabled)/i.test(sql);
+	const coordinated = sql => /UPDATE\s+(runtime_config|setting)\s+SET[\s\S]*google_oauth_enabled/i.test(sql);
 	const wrap = (statement, shouldCoordinate) => new Proxy(statement, {
 		get(target, property) {
 			if (property === 'bind') return (...args) => wrap(target.bind(...args), shouldCoordinate);
@@ -147,10 +139,10 @@ describe.sequential('private runtime configuration', () => {
 		expect(JSON.parse(text).data).toEqual({
 			revision: 0,
 			allowedOrigins: [],
-			turnstile: { siteKey: '', secretConfigured: false },
-			oauth: { issuer: '', secretConfigured: false },
+			turnstile: { enabled: false, siteKey: '', secretConfigured: false, failureThreshold: 3 },
 		});
 		expect(text).not.toContain('turnstile_secret');
+		expect(text).not.toContain('oauth');
 		expect(text).not.toContain('oauth_secret');
 
 		const member = await login(MEMBER_EMAIL, MEMBER_PASSWORD);
@@ -180,11 +172,22 @@ describe.sequential('private runtime configuration', () => {
 
 		const turnstile = await putRuntime(admin, {
 			revision: 1,
-			turnstile: { siteKey: '3x00000000000000000000FF', secretAction: 'replace', secret: TURNSTILE_SECRET },
+			turnstile: {
+				enabled: true,
+				siteKey: '3x00000000000000000000FF',
+				secretAction: 'replace',
+				secret: TURNSTILE_SECRET,
+				failureThreshold: 5,
+			},
 		});
 		expect((await turnstile.json()).data).toMatchObject({
 			revision: 2,
-			turnstile: { siteKey: '3x00000000000000000000FF', secretConfigured: true },
+			turnstile: {
+				enabled: true,
+				siteKey: '3x00000000000000000000FF',
+				secretConfigured: true,
+				failureThreshold: 5,
+			},
 		});
 		const beforeInvalid = await env.db.prepare('SELECT * FROM runtime_config WHERE id = 1').first();
 		expect((await putRuntime(admin, {
@@ -193,23 +196,26 @@ describe.sequential('private runtime configuration', () => {
 		})).status).toBe(400);
 		expect(await env.db.prepare('SELECT * FROM runtime_config WHERE id = 1').first()).toEqual(beforeInvalid);
 
-		const oauth = await putRuntime(admin, {
+		const rejectedOauth = await putRuntime(admin, {
 			revision: 2,
-			oauth: { issuer: 'https://mail.example.com/', secretAction: 'replace', secret: OAUTH_SECRET },
+			oauth: { issuer: 'https://mail.example.com/', secretAction: 'replace', secret: 'runtime-oauth-secret' },
 		});
-		expect((await oauth.json()).data).toMatchObject({
-			revision: 3,
-			oauth: { issuer: 'https://mail.example.com', secretConfigured: true },
-		});
+		expect(rejectedOauth.status).toBe(400);
+		expect(await env.db.prepare('SELECT * FROM runtime_config WHERE id = 1').first()).toEqual(beforeInvalid);
+
 		const origins = await putRuntime(admin, {
-			revision: 3,
+			revision: 2,
 			allowedOrigins: ['https://extra.example'],
 		});
-		expect((await origins.json()).data).toMatchObject({
-			revision: 4,
+		expect((await origins.json()).data).toEqual({
+			revision: 3,
 			allowedOrigins: ['https://extra.example'],
-			turnstile: { secretConfigured: true },
-			oauth: { secretConfigured: true },
+			turnstile: {
+				enabled: true,
+				siteKey: '3x00000000000000000000FF',
+				secretConfigured: true,
+				failureThreshold: 5,
+			},
 		});
 
 		const oldRoute = await request('/api/setting/set', {
@@ -219,7 +225,174 @@ describe.sequential('private runtime configuration', () => {
 			body: { siteKey: 'obsolete-bypass' },
 		});
 		expect(oldRoute.status).toBe(400);
-		expect((await env.db.prepare('SELECT revision FROM runtime_config WHERE id = 1').first()).revision).toBe(4);
+		expect((await env.db.prepare('SELECT revision FROM runtime_config WHERE id = 1').first()).revision).toBe(3);
+	});
+
+	it('supports a Turnstile switch and failure threshold without clearing saved keys', async () => {
+		const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
+		await env.kv.delete(KvConst.RECENT_AUTH + await sessionHash(admin));
+		expect((await putRuntime(admin, {
+			revision: 0,
+			turnstile: {
+				enabled: false,
+				siteKey: '3x00000000000000000000FF',
+				secretAction: 'replace',
+				secret: TURNSTILE_SECRET,
+				failureThreshold: 4,
+			},
+		})).status).toBe(428);
+		const reauth = await request('/api/my/reauth/password', {
+			method: 'POST', cookie: admin, origin: 'http://localhost',
+			body: { password: ADMIN_PASSWORD }, runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
+		});
+		expect(reauth.status).toBe(200);
+
+		const saved = await putRuntime(admin, {
+			revision: 0,
+			turnstile: {
+				enabled: false,
+				siteKey: '3x00000000000000000000FF',
+				secretAction: 'replace',
+				secret: TURNSTILE_SECRET,
+				failureThreshold: 4,
+			},
+		});
+		expect(saved.status).toBe(200);
+		expect((await saved.json()).data).toEqual({
+			revision: 1,
+			allowedOrigins: [],
+			turnstile: {
+				enabled: false,
+				siteKey: '3x00000000000000000000FF',
+				secretConfigured: true,
+				failureThreshold: 4,
+			},
+		});
+
+		const enabled = await putRuntime(admin, {
+			revision: 1,
+			turnstile: {
+				enabled: true,
+				siteKey: '3x00000000000000000000FF',
+				secretAction: 'keep',
+				failureThreshold: 2,
+			},
+		});
+		expect(enabled.status).toBe(200);
+		expect((await enabled.json()).data.turnstile).toEqual({
+			enabled: true,
+			siteKey: '3x00000000000000000000FF',
+			secretConfigured: true,
+			failureThreshold: 2,
+		});
+
+		const beforeInvalid = await env.db.prepare('SELECT * FROM runtime_config WHERE id = 1').first();
+		expect((await putRuntime(admin, {
+			revision: 2,
+			turnstile: { enabled: true, siteKey: '', secretAction: 'clear', failureThreshold: 2 },
+		})).status).toBe(400);
+		for (const failureThreshold of [0, 21, 1.5, '3']) {
+			expect((await putRuntime(admin, {
+				revision: 2,
+				turnstile: { enabled: true, siteKey: '3x00000000000000000000FF', secretAction: 'keep', failureThreshold },
+			})).status).toBe(400);
+		}
+		expect(await env.db.prepare('SELECT * FROM runtime_config WHERE id = 1').first()).toEqual(beforeInvalid);
+
+		const off = await putRuntime(admin, {
+			revision: 2,
+			turnstile: { enabled: false, siteKey: '3x00000000000000000000FF', secretAction: 'keep' },
+		});
+		expect(off.status).toBe(200);
+		expect((await off.json()).data).toMatchObject({
+			revision: 3,
+			turnstile: {
+				enabled: false,
+				siteKey: '3x00000000000000000000FF',
+				secretConfigured: true,
+				failureThreshold: 2,
+			},
+		});
+	});
+
+	it('enforces the configured failure threshold only while Turnstile is enabled', async () => {
+		const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
+		await env.kv.delete(KvConst.RECENT_AUTH + await sessionHash(admin));
+		await request('/api/my/reauth/password', {
+			method: 'POST', cookie: admin, origin: 'http://localhost',
+			body: { password: ADMIN_PASSWORD }, runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
+		});
+		const configured = await putRuntime(admin, {
+			revision: 0,
+			turnstile: {
+				enabled: true,
+				siteKey: '3x00000000000000000000FF',
+				secretAction: 'replace',
+				secret: TURNSTILE_SECRET,
+				failureThreshold: 2,
+			},
+		});
+		expect(configured.status).toBe(200);
+		const failureKey = KvConst.LOGIN_FAILURE + 'unknown';
+		await env.kv.delete(failureKey);
+		const attempt = () => request('/api/login', {
+			method: 'POST',
+			origin: 'http://localhost',
+			body: { email: 'missing-user@example.com', password: 'wrong-password' },
+			runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
+		});
+		expect((await attempt()).status).toBe(401);
+		expect((await attempt()).status).toBe(428);
+		expect((await attempt()).status).toBe(428);
+
+		const disabled = await putRuntime(admin, {
+			revision: 1,
+			turnstile: { enabled: false, siteKey: '3x00000000000000000000FF', secretAction: 'keep', failureThreshold: 2 },
+		});
+		expect(disabled.status).toBe(200);
+		await env.kv.delete(failureKey);
+		expect((await attempt()).status).toBe(401);
+		expect((await attempt()).status).toBe(401);
+		expect((await attempt()).status).toBe(401);
+		await env.kv.delete(failureKey);
+	});
+
+	it('backfills Turnstile enabled state from configured keys when migrating to patch 332', async () => {
+		for (const column of ['turnstile_enabled', 'turnstile_failure_threshold']) {
+			const columns = (await env.db.prepare("PRAGMA table_info('runtime_config')").all()).results.map(item => item.name);
+			if (columns.includes(column)) await env.db.prepare(`ALTER TABLE runtime_config DROP COLUMN ${column}`).run();
+		}
+		await env.db.prepare('DELETE FROM schema_migrations WHERE version = 332').run();
+		await env.db.prepare('UPDATE runtime_config SET turnstile_site_key = ?, turnstile_secret = ? WHERE id = 1')
+			.bind('3x00000000000000000000FF', TURNSTILE_SECRET).run();
+		expect(await dbInit.v3_32Applied(context())).toBe(false);
+		await dbInit.migrate(context());
+		expect(await dbInit.v3_32Applied(context())).toBe(true);
+		expect(await env.db.prepare(`SELECT turnstile_enabled AS enabled,
+			turnstile_failure_threshold AS failureThreshold FROM runtime_config WHERE id = 1`).first())
+			.toEqual({ enabled: 1, failureThreshold: 3 });
+	});
+
+	it('serves runtime settings and login from a pre-332 schema using legacy behavior', async () => {
+		for (const column of ['turnstile_enabled', 'turnstile_failure_threshold']) {
+			const columns = (await env.db.prepare("PRAGMA table_info('runtime_config')").all()).results.map(item => item.name);
+			if (columns.includes(column)) await env.db.prepare(`ALTER TABLE runtime_config DROP COLUMN ${column}`).run();
+		}
+		await env.db.prepare('DELETE FROM schema_migrations WHERE version = 332').run();
+		try {
+			const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
+			const res = await request('/api/setting/runtime', { cookie: admin });
+			expect(res.status).toBe(200);
+			expect((await res.json()).data.turnstile).toEqual({
+				enabled: false,
+				siteKey: '',
+				secretConfigured: false,
+				failureThreshold: 3,
+			});
+		} finally {
+			await dbInit.migrate(context());
+		}
+		expect(await dbInit.v3_32Applied(context())).toBe(true);
 	});
 
 	it('rejects removed link fields without partially updating runtime settings', async () => {
@@ -245,41 +418,87 @@ describe.sequential('private runtime configuration', () => {
 		expect((await env.db.prepare('SELECT project_link FROM runtime_config').first()).project_link).toBe(0);
 	});
 
-	it('reveals the OAuth Secret only after a fresh current-admin password check', async () => {
-		await env.db.prepare(`
-			UPDATE runtime_config SET oauth_issuer = ?, oauth_secret = ? WHERE id = 1
-		`).bind('https://mail.example.com', OAUTH_SECRET).run();
+	it('no longer exposes OAuth provider endpoints or settings fields', async () => {
 		const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
-		const member = await login(MEMBER_EMAIL, MEMBER_PASSWORD);
-		const reveal = await request('/api/setting/runtime/oauth-secret', {
-			method: 'POST', cookie: admin, origin: 'http://localhost', body: { password: ADMIN_PASSWORD },
-			runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
-		});
-		expect(reveal.status).toBe(200);
-		expect(reveal.headers.get('Cache-Control')).toContain('no-store');
-		expect((await reveal.json()).data).toEqual({ secret: OAUTH_SECRET });
+		const retiredTables = (await env.db.prepare(`
+			SELECT name FROM sqlite_master WHERE type='table'
+				AND name IN ('oauth_authorization_code','webhook_config','webhook_delivery')
+		`).all()).results;
+		expect(retiredTables).toEqual([]);
+		const settingColumns = (await env.db.prepare("PRAGMA table_info('setting')").all()).results.map(column => column.name);
+		expect(settingColumns).not.toContain('oauth_provider_enabled');
+		expect(settingColumns).not.toContain('oauth_provider_revision');
+		expect(settingColumns).not.toContain('oauth_provider_clients');
+		const runtimeColumns = (await env.db.prepare("PRAGMA table_info('runtime_config')").all()).results.map(column => column.name);
+		expect(runtimeColumns).not.toContain('oauth_issuer');
+		expect(runtimeColumns).not.toContain('oauth_secret');
+		expect(runtimeColumns).not.toContain('legacy_imported');
+		await env.kv.delete(KvConst.SETTING);
 
-		for (const options of [
-			{ cookie: admin, origin: 'http://localhost', body: { password: 'wrong-password' } },
-			{ cookie: member, origin: 'http://localhost', body: { password: ADMIN_PASSWORD } },
-			{ cookie: admin, origin: 'https://evil.example', body: { password: ADMIN_PASSWORD } },
-			{ cookie: admin, origin: 'http://localhost', body: {} },
+		for (const [path, options] of [
+			['/api/setting/runtime/oauth-secret', {
+				method: 'POST', cookie: admin, origin: 'http://localhost', body: { password: ADMIN_PASSWORD },
+			}],
+			['/api/setting/oauth-provider', { cookie: admin }],
+			['/api/setting/oauth-provider/enabled', {
+				method: 'PUT', cookie: admin, origin: 'http://localhost', body: { enabled: true, revision: 4 },
+			}],
+			['/api/setting/oauth-provider/clients', {
+				method: 'PUT', cookie: admin, origin: 'http://localhost', body: { revision: 4, clients: [] },
+			}],
 		]) {
-			const denied = await request('/api/setting/runtime/oauth-secret', {
-				method: 'POST',
+			const response = await request(path, {
 				...options,
 				runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
 			});
-			const text = await denied.text();
-			expect(denied.status).not.toBe(200);
-			expect(text).not.toContain(OAUTH_SECRET);
+			const text = await response.text();
+			expect(response.status).toBe(404);
+			expect(text).not.toContain('oauth_secret');
 		}
-		const limited = await request('/api/setting/runtime/oauth-secret', {
-			method: 'POST', cookie: admin, origin: 'http://localhost', body: { password: ADMIN_PASSWORD },
-			runtimeEnv: { ...env, LOGIN_RATE_LIMITER: { limit: async () => ({ success: false }) } },
-		});
-		expect(limited.status).toBe(429);
-		expect(await limited.text()).not.toContain(OAUTH_SECRET);
+
+		const query = await request('/api/setting/query', { cookie: admin });
+		const data = (await query.json()).data;
+		expect(data).not.toHaveProperty('oauthProviderEnabled');
+		expect(data).not.toHaveProperty('oauthProviderRevision');
+		expect(data).not.toHaveProperty('oauthProviderClients');
+
+		const staleCache = await env.kv.get(KvConst.SETTING, { type: 'json' });
+		expect(staleCache).not.toHaveProperty('oauthProviderEnabled');
+		expect(staleCache).not.toHaveProperty('oauthProviderRevision');
+		expect(staleCache).not.toHaveProperty('oauthProviderClients');
+
+		for (const obsolete of [
+			{ oauthProviderEnabled: 1 },
+			{ oauthProviderRevision: 1 },
+			{ oauthProviderClients: [] },
+		]) {
+			const response = await request('/api/setting/set', {
+				method: 'PUT', cookie: admin, origin: 'http://localhost', body: obsolete,
+			});
+			expect(response.status).toBe(400);
+			expect((await response.json()).message).toContain('OAuth provider settings are no longer supported.');
+		}
+	});
+
+	it('strips legacy OAuth provider fields from old KV setting cache entries', async () => {
+		const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
+		const cached = await env.kv.get(KvConst.SETTING, { type: 'json' });
+		await env.kv.put(KvConst.SETTING, JSON.stringify({
+			...cached,
+			oauthProviderEnabled: 1,
+			oauthProviderRevision: 9,
+			oauthProviderClients: '[{"clientId":"cached"}]',
+		}));
+		const query = await request('/api/setting/query', { cookie: admin });
+		const data = (await query.json()).data;
+		expect(data).not.toHaveProperty('oauthProviderEnabled');
+		expect(data).not.toHaveProperty('oauthProviderRevision');
+		expect(data).not.toHaveProperty('oauthProviderClients');
+		const second = await request('/api/setting/query', { cookie: admin });
+		const secondData = (await second.json()).data;
+		expect(secondData).not.toHaveProperty('oauthProviderEnabled');
+		expect(secondData).not.toHaveProperty('oauthProviderRevision');
+		expect(secondData).not.toHaveProperty('oauthProviderClients');
 	});
 
 	it('uses persisted extra origins for business CORS without relaxing runtime administration', async () => {
@@ -473,26 +692,4 @@ describe.sequential('private runtime configuration', () => {
 		}
 	});
 
-	it('atomically prevents provider enable from racing with OAuth credential clearing', async () => {
-		await env.db.prepare(`
-			UPDATE runtime_config SET oauth_issuer = ?, oauth_secret = ? WHERE id = 1
-		`).bind('https://mail.example.com', OAUTH_SECRET).run();
-		const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
-		const db = coordinatedDatabase(env.db);
-		const runtimeEnv = { ...env, db };
-		const [enabled, cleared] = await Promise.all([
-			request('/api/setting/oauth-provider/enabled', {
-				method: 'PUT', cookie: admin, origin: 'http://localhost',
-				body: { enabled: true, revision: 0 }, runtimeEnv,
-			}),
-			putRuntime(admin, {
-				revision: 0,
-				oauth: { issuer: '', secretAction: 'clear' },
-			}, { runtimeEnv }),
-		]);
-		expect([enabled.status, cleared.status].sort()).toEqual([200, 409]);
-		const provider = await env.db.prepare('SELECT oauth_provider_enabled AS enabled FROM setting').first();
-		const runtime = await env.db.prepare('SELECT oauth_issuer AS issuer, oauth_secret AS secret FROM runtime_config WHERE id = 1').first();
-		expect(Number(provider.enabled) === 1).toBe(!!runtime.issuer && !!runtime.secret);
-	});
 });

@@ -256,7 +256,7 @@ describe('Google OAuth login and binding', () => {
 		});
 		expect(bindStart.status).toBe(404);
 
-		const unbind = await api('/oauth/unbind', {
+		const unbind = await api('/api/oauth/unbind', {
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',
@@ -272,34 +272,6 @@ describe('Google OAuth login and binding', () => {
 		const security = await api('/api/login/security');
 		const body = await security.json();
 		expect(body.data.oauthEnabled).toBe(true);
-	});
-
-	it('Google 登录完整保留原邮件 OAuth 授权请求并回流', async () => {
-		await ensureGoogleConfigured(1);
-		const email = 'google-provider-return@example.com';
-		const sub = 'google-provider-return-sub';
-		await createLegacyUser(email, 'google-provider-return-password');
-		await env.db.prepare('UPDATE user SET google_sub = ?, google_email = ? WHERE email = ?')
-			.bind(sub, 'google-provider-return@gmail.com', email).run();
-		const returnTo = '/oauth/authorize?' + new URLSearchParams({
-			response_type: 'code',
-			client_id: 'main',
-			redirect_uri: 'https://app.example.com/auth/callback',
-			scope: 'email',
-			state: 'original-ai-state',
-			code_challenge: 'c'.repeat(43),
-			code_challenge_method: 'S256',
-		}).toString();
-		const start = await startOAuth(`/login/oauth/start?return_to=${encodeURIComponent(returnTo)}`);
-		stubGoogleFetch(await makeIdToken({ nonce: start.nonce, sub, email: 'google-provider-return@gmail.com' }));
-		const callback = await api(`/login/oauth/callback?code=test-code&state=${start.state}`, callbackOptions(start), oauthEnv);
-
-		expect(callback.status).toBe(302);
-		expect(callback.headers.get('location')).toBe(returnTo);
-		const returned = new URL(callback.headers.get('location'), 'http://localhost');
-		expect(returned.searchParams.get('client_id')).toBe('main');
-		expect(returned.searchParams.get('state')).toBe('original-ai-state');
-		expect(returned.searchParams.get('code_challenge')).toBe('c'.repeat(43));
 	});
 
 	it('renews a reused oauth transaction cookie with secure browser attributes', async () => {
@@ -415,7 +387,7 @@ describe('Google OAuth login and binding', () => {
 		expect(reauth.status).toBe(200);
 
 		// Unbind revokes all sessions
-		const unbind = await api('/oauth/unbind', {
+		const unbind = await api('/api/oauth/unbind', {
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',
@@ -501,7 +473,7 @@ describe('Google OAuth login and binding', () => {
 		await api(`/oauth/bind/callback?code=test-code&state=${bindStart.state}`, callbackOptions(bindStart), oauthEnv);
 		await clearRecent(cookie);
 
-		const blocked = await api('/oauth/unbind', {
+		const blocked = await api('/api/oauth/unbind', {
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',
@@ -677,7 +649,7 @@ describe('Google OAuth login and binding', () => {
 				},
 			},
 		} : oauthEnv;
-		const unbind = await api('/oauth/unbind', {
+		const unbind = await api('/api/oauth/unbind', {
 			method: 'POST', headers: { Origin: 'http://localhost', Cookie: cookie },
 		}, runtimeEnv);
 		expect(unbind.status).toBe(cleanupFails ? 500 : 200);
@@ -1002,7 +974,7 @@ describe('Google OAuth login and binding', () => {
         const replay = await api(`/oauth/bind/callback?code=test-code&state=${start.state}`, callbackOptions(start), oauthEnv);
         expect(replay.headers.get('location')).toContain('oauth_err=expired');
       }
-      const unbind = await api('/oauth/unbind', { method: 'POST', headers: { Cookie: cookie, Origin: 'http://localhost' } }, oauthEnv);
+      const unbind = await api('/api/oauth/unbind', { method: 'POST', headers: { Cookie: cookie, Origin: 'http://localhost' } }, oauthEnv);
       expect(unbind.status).toBe(200);
       expect((await env.db.prepare('SELECT google_sub FROM user WHERE user_id = ?').bind(userId).first()).google_sub).toBe('');
       expect((await api('/api/my/loginUserInfo', { headers: { Cookie: cookie } })).status).toBe(401);

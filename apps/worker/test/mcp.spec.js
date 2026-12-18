@@ -81,7 +81,7 @@ function toolError(body) {
 }
 
 let ownerId, outsiderId, primaryId, workId, disabledId, outsiderAccountId;
-let ownerCookie, readToken, sendToken, modifyToken, webhookToken, allToken;
+let ownerCookie, readToken, sendToken, modifyToken, allToken;
 let incomingId, workEmailId, disabledEmailId, outsiderEmailId;
 
 async function createToken(name, scopes) {
@@ -149,8 +149,7 @@ beforeEach(async () => {
 	readToken = await createToken('Read', ['mail:read']);
 	sendToken = await createToken('Send', ['mail:send']);
 	modifyToken = await createToken('Modify', ['mail:modify']);
-	webhookToken = await createToken('Webhook', ['webhook:manage']);
-	allToken = await createToken('All', ['mail:read', 'mail:send', 'mail:modify', 'webhook:manage']);
+	allToken = await createToken('All', ['mail:read', 'mail:send', 'mail:modify']);
 	incomingId = await insertEmail({ accountId: primaryId, unread: 0, subject: 'MCP fixture', text: 'hello from fixture', attachment: true });
 	workEmailId = await insertEmail({ accountId: workId, unread: 1, subject: 'Work message', text: 'work body', toEmail: WORK, sendEmail: OUTSIDER });
 	disabledEmailId = await insertEmail({ accountId: disabledId, unread: 0, subject: 'Disabled message', text: 'disabled body', toEmail: DISABLED });
@@ -219,7 +218,6 @@ describe.sequential('MCP thin adapter', () => {
 		expect(names(await list(readToken))).toEqual(['mailbox_overview', 'list_emails', 'read_email', 'list_attachments', 'download_attachment']);
 		expect(names(await list(sendToken))).toEqual(['send_email', 'reply_email', 'upload_attachment', 'delete_attachment']);
 		expect(names(await list(modifyToken))).toEqual(['mark_email_read', 'delete_email']);
-		expect(names(await list(webhookToken))).toEqual([]);
 		const all = await list(allToken);
 		expect(names(all)).toEqual(['mailbox_overview', 'list_emails', 'read_email', 'list_attachments', 'download_attachment', 'mark_email_read', 'delete_email', 'send_email', 'reply_email', 'upload_attachment', 'delete_attachment']);
 		for (const tool of all) {

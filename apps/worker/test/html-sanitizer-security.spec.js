@@ -23,11 +23,11 @@ describe('mail HTML security boundaries', () => {
   });
 
   it.each([
-    'attachments/../../../oauth/authorize',
+    'attachments/../../../my/loginUserInfo',
     '{{domain}}attachments/../../../login/oauth/start',
-    '/api/attachment/attachments/../../../oauth/authorize',
+    '/api/attachment/attachments/../../../my/loginUserInfo',
     '/api/attachment/attachments/%2e%2e/%2e%2e/login/oauth/start',
-    '/api/attachment/attachments/%2F..%2Foauth/authorize',
+    '/api/attachment/attachments/%2F..%2Fmy/loginUserInfo',
     '/api/attachment/attachments/%5c..%5clogin/oauth/start',
     '/api/attachment/attachments/%00bad.png',
     'attachments/%zz',

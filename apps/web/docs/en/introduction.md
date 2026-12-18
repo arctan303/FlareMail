@@ -23,11 +23,11 @@ Manage several domains and addresses in one instance. The top selector shows all
 
 ### Give your assistant a mailbox
 
-A personal CLI Token lets scripts and Agents query, search, read and reply to mail. Incoming webhooks notify your receiver after mail and attachments are ready, while your assistant manages its own queue. Configure notification rules, secrets, tests and delivery records through the CLI. See [CLI / Agent](/docs/en/cli) and check your deployed version.
+A personal CLI Token lets scripts and Agents query, search, read and reply to mail. See [CLI / Agent](/docs/en/cli) and check your deployed version.
 
 ### Share with family when you need to
 
-Administrators can create invited members, each with their own mailbox. Member management is optional; you can use the mailbox on your own. Google sign-in, branding and OAuth authorization for your own websites are also available when needed.
+Administrators can create invited members, each with their own mailbox. Member management is optional; you can use the mailbox on your own. Google sign-in and branding are also available when needed.
 
 ## Start here
 

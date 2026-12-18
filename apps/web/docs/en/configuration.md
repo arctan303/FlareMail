@@ -11,10 +11,10 @@ For your first mailbox, complete the delivery tests in the [deployment guide](/d
 | System settings → Core services | Instance-wide receiving and sending switches |
 | System settings → Mail domains | Address domains and unknown-recipient policy |
 | System settings → Mail delivery | Incoming filters, provider and Resend keys |
-| System settings → Sign-in & authorization | Google, Turnstile, OAuth Provider and additional origins |
+| System settings → Sign-in & authorization | Google, Turnstile and additional origins |
 | System settings → Site brand | Names, icons, login page and PWA appearance |
 | System settings → Maintenance | Schema inspection and controlled upgrades |
-| Personal settings | Password, language, aliases, forwarding, Google binding, CLI token and incoming webhooks |
+| Personal settings | Password, language, aliases, forwarding, Google binding and CLI token |
 
 Confirm your administrator or personal password when a sensitive operation requests it. Saving one configuration area does not save every other area; check unsaved indicators. See [administrator configuration](/docs/en/administration), [incoming mail](/docs/en/receiving) and [outgoing mail](/docs/en/sending).
 
@@ -47,6 +47,6 @@ Redeploy and inspect the binding in the dashboard. Automatic creation depends on
 
 Adding or removing r2 after storing mail does not migrate objects. Back up first, migrate existing attachment and brand objects with their original keys, then verify them. FlareMail has no one-click storage migration wizard. A database backup does not contain these objects; see [maintenance](/docs/en/updates).
 
-## Distinguish domains
+## Distinguish domains and origins
 
-Mailbox domains determine available email addresses; the website domain serves sign-in and APIs; OAuth callbacks or additional CORS origins authorize website integration. Registering a mailbox domain does not authorize websites or configure delivery DNS.
+Mailbox domains determine available email addresses; the website domain serves sign-in and APIs; additional CORS origins allow cross-origin API calls. Registering a mailbox domain does not configure CORS origins or delivery DNS.

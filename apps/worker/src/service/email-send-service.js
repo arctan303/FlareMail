@@ -13,7 +13,6 @@ import { and, eq } from 'drizzle-orm';
 import attService from './att-service';
 import accountService from './account-service';
 import userService from './user-service';
-import webhookService from './webhook-service';
 import managedDomainService from './managed-domain-service';
 import { t } from '../i18n/i18n';
 import internalForwardService from './internal-forward-service';
@@ -469,8 +468,8 @@ export const emailSendService = {
 					};
 					await orm(c).insert(att).values(attValues).run();
 				}
-				await webhookService.completeReceive(c, accountRow ? emailConst.status.RECEIVE : emailConst.status.NOONE, receivedRow.emailId);
-				webhookService.kick(c, receivedRow.emailId);
+				await c.env.db.prepare('UPDATE email SET status=?, is_del=0 WHERE email_id=?')
+					.bind(accountRow ? emailConst.status.RECEIVE : emailConst.status.NOONE, receivedRow.emailId).run();
 				deliveredCount++;
 				// The local copy is complete before forwarding. Provider failures
 				// remain a recipient-side warning and never ask the sender to retry.

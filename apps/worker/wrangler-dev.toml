@@ -61,21 +61,6 @@ namespace_id = "1008"
 simple = { limit = 10, period = 60 }
 
 [[ratelimits]]
-name = "OAUTH_AUTHORIZE_RATE_LIMITER"
-namespace_id = "1010"
-simple = { limit = 60, period = 60 }
-
-[[ratelimits]]
-name = "OAUTH_TOKEN_RATE_LIMITER"
-namespace_id = "1011"
-simple = { limit = 60, period = 60 }
-
-[[ratelimits]]
-name = "OAUTH_USERINFO_RATE_LIMITER"
-namespace_id = "1012"
-simple = { limit = 120, period = 60 }
-
-[[ratelimits]]
 name = "CLI_RATE_LIMITER"
 namespace_id = "1013"
 simple = { limit = 120, period = 60 }

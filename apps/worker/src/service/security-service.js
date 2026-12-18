@@ -5,7 +5,6 @@ import runtimeConfigService from './runtime-config-service';
 import { t } from '../i18n/i18n';
 
 const LOGIN_FAILURE_TTL = 10 * 60;
-const LOGIN_TURNSTILE_THRESHOLD = 3;
 
 function normalizeKey(value) {
 	return String(value || 'unknown').toLowerCase().replace(/[^a-z0-9:._-]/g, '_').slice(0, 120);
@@ -14,7 +13,12 @@ function normalizeKey(value) {
 async function getTurnstileConfig(c) {
 	try {
 		const runtime = await runtimeConfigService.private(c);
-		return { siteKey: runtime.turnstile.siteKey, secretKey: runtime.turnstile.secret };
+		return {
+			enabled: runtime.turnstile.enabled,
+			siteKey: runtime.turnstile.siteKey,
+			secretKey: runtime.turnstile.secret,
+			failureThreshold: runtime.turnstile.failureThreshold,
+		};
 	} catch (error) {
 		throw new BizError(t('loginSecurityUnavailable') || 'Login security configuration is unavailable.', 503);
 	}
@@ -61,12 +65,13 @@ const securityService = {
 	},
 
 	async loginTurnstileRequired(c) {
-		const { siteKey, secretKey } = await getTurnstileConfig(c);
+		const { enabled, siteKey, secretKey, failureThreshold } = await getTurnstileConfig(c);
+		if (!enabled) return false;
 		if (!siteKey && !secretKey) return false;
 		if (!siteKey || !secretKey) {
 			throw new BizError(t('turnstileIncomplete') || '人机验证配置不完整', 503);
 		}
-		return await this.loginFailureCount(c) >= LOGIN_TURNSTILE_THRESHOLD;
+		return await this.loginFailureCount(c) >= failureThreshold;
 	},
 
 	async verifyTurnstile(c, token, required = true) {

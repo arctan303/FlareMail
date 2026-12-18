@@ -31,7 +31,7 @@ test('both prompts describe token scopes, 403 handling and the unread toggle', (
   const en = buildCliAgentPrompt('en', { token: '<TOKEN>' })
   const zh = buildCliAgentPrompt('zh', { token: '<TOKEN>' })
   for (const prompt of [en, zh]) {
-    for (const scope of ['mail:read', 'mail:send', 'mail:modify', 'webhook:manage']) {
+    for (const scope of ['mail:read', 'mail:send', 'mail:modify']) {
       assert.ok(prompt.includes(scope), scope)
     }
     assert.match(prompt, /403/)

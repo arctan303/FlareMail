@@ -1,12 +1,9 @@
 <template>
   <el-scrollbar class="page-scroll">
-    <div class="sys-setting-page" v-loading="loading">
+    <div class="sys-setting-page" ref="pageRef" v-loading="loading">
       <!-- 页面头部：跟随当前分区 -->
       <div class="page-header">
-        <div class="header-left">
-          <h2 class="page-title arc-serif-title">{{ $t(activeSectionMeta.label) }}</h2>
-          <p class="page-desc">{{ $t(activeSectionMeta.desc) }}</p>
-        </div>
+        <h2 class="page-title arc-serif-title">{{ $t(activeSectionMeta.label) }}</h2>
       </div>
 
       <el-alert v-if="upgradePending && activeSection !== 'maintenance'" type="info" :closable="false" show-icon>
@@ -70,6 +67,7 @@
             <ConfirmationSettingsCard v-if="!upgradePending" :run-sensitive="runSensitive" @dirty-change="childDirty.confirmation = $event" @busy="childBusy.confirmation = $event" />
             <GoogleOAuthSettingCard
               :form="form"
+              :saving="savingGroup === 'google'"
               v-model:google-client-secret="googleClientSecret"
             >
               <template #footer><SettingsSaveBar v-bind="saveBar('google')" @save="save('google')" @reset="resetGroup('google')" /></template>
@@ -137,6 +135,7 @@ import { isDomain } from '@/utils/verify-utils.js'
 import ManagedDomainsCard from './components/ManagedDomainsCard.vue'
 import { getSysSettingSection, resolveSysSettingSection } from './sections.js'
 import { useI18n } from 'vue-i18n'
+import { hardenAutofill } from '@/utils/autofill-guard.js'
 
 defineOptions({ name: 'sys-setting' })
 
@@ -144,6 +143,7 @@ const { t } = useI18n()
 
 const route = useRoute()
 const router = useRouter()
+const pageRef = ref()
 const settingStore = useSettingStore()
 const userStore = useUserStore()
 const accountStore = useAccountStore()
@@ -252,8 +252,8 @@ function runSensitive(purpose, action) {
   return recentAuthCoordinator.run(purpose, action)
 }
 
-onMounted(load)
-onActivated(() => { window.addEventListener('beforeunload', warnBeforeUnload); window.addEventListener('focus', syncBrandAfterPreview); syncBrandAfterPreview() })
+onMounted(() => { hardenAutofill(pageRef.value); load() })
+onActivated(() => { hardenAutofill(pageRef.value); window.addEventListener('beforeunload', warnBeforeUnload); window.addEventListener('focus', syncBrandAfterPreview); syncBrandAfterPreview() })
 onDeactivated(() => { window.removeEventListener('beforeunload', warnBeforeUnload); window.removeEventListener('focus', syncBrandAfterPreview) })
 async function syncBrandAfterPreview() {
   if (!initialized.value || activeSection.value !== 'brand' || savingGroup.value || brandUploading.value) return
@@ -542,7 +542,6 @@ async function runUpgrade() {
 .sys-setting-page { width:100%; max-width:960px; box-sizing:border-box; padding:24px 24px 48px; margin:0 auto; display:flex; flex-direction:column; gap:20px; }
 .page-header { padding:0 0 0 2px; }
 .page-title { font-family:inherit; font-size:22px; font-weight:600; line-height:1.4; color:var(--text-strong); margin:0; }
-.page-desc { font-size:13px; line-height:1.6; color:var(--muted); margin:6px 0 0; }
 .setting-cards-grid, .section-panel { display:flex; flex-direction:column; gap:20px; min-width:0; }
 .load-error { color:var(--el-color-danger); font-size:13px; }
 @media(max-width:767px) { .sys-setting-page { padding:16px 12px 32px; gap:16px; } .section-panel { gap:16px; } }

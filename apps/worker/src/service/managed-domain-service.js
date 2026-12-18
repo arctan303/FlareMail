@@ -10,7 +10,6 @@ import { domainSchemaValid } from '../init/domain-schema';
 
 const domainOf = column => `substr(${column},instr(${column},'@')+1)`;
 const sourceAccounts = `SELECT account_id FROM account WHERE ${domainOf('email')}=? COLLATE NOCASE`;
-const sourceUsers = `SELECT user_id FROM user WHERE ${domainOf('email')}=? COLLATE NOCASE`;
 const busySql = `EXISTS (SELECT 1 FROM email WHERE account_id IN (${sourceAccounts}) AND status=6)
 	OR EXISTS (SELECT 1 FROM send_request WHERE status='pending' AND user_id IN
 		(SELECT user_id FROM account WHERE ${domainOf('email')}=? COLLATE NOCASE))`;
@@ -177,12 +176,8 @@ const managedDomainService = {
 		let userResultIndex = -1;
 		if (move) {
 			if (action === 'rename') statements.push(db.prepare('INSERT INTO managed_domain(domain,enabled) VALUES (?,1)').bind(targetDomain));
-			// Remove outstanding codes before changing login addresses; ID-based
-			// email, attachment, draft and webhook ownership stays intact.
-			statements.push(db.prepare(`DELETE FROM oauth_authorization_code WHERE user_id IN (${sourceUsers})`).bind(domain));
-			statements.push(db.prepare(`UPDATE webhook_delivery SET status='cancelled',error='configuration_changed',updated_at=?,lease_token='',lease_until=0
-				WHERE account_id IN (${sourceAccounts}) AND status IN ('pending','sending')`).bind(Date.now(),domain));
-			statements.push(db.prepare(`UPDATE webhook_config SET revision=revision+1,updated_at=? WHERE account_id IN (${sourceAccounts})`).bind(Date.now(),domain));
+			// Revoke CLI tokens before changing login addresses; ID-based
+			// email and attachment ownership stays intact.
 			if (await cliTokenService.isReady(c)) {
 				statements.push(db.prepare(`DELETE FROM cli_token WHERE user_id IN (
 					SELECT user_id FROM user WHERE ${domainOf('email')}=? COLLATE NOCASE

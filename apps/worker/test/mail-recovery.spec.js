@@ -49,7 +49,7 @@ async function attachment(owner, id, key = 'fixture-private-object') {
 let member, other, admin, cookie, otherCookie;
 beforeAll(async () => { await dbInit.migrate(context()); });
 beforeEach(async () => {
-  for (const table of ['webhook_delivery', 'webhook_config', 'attachments', 'star', 'email', 'send_request', 'account', 'user', 'object_delete_queue']) await env.db.prepare(`DELETE FROM ${table}`).run();
+  for (const table of ['attachments', 'star', 'email', 'send_request', 'account', 'user', 'object_delete_queue']) await env.db.prepare(`DELETE FROM ${table}`).run();
   await markInstalled(env, ['example.com', 'inactive.test'], []);
   await env.db.prepare("UPDATE managed_domain SET enabled=0 WHERE domain='inactive.test'").run();
   await env.kv.delete(KvConst.SETTING);

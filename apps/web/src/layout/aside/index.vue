@@ -90,11 +90,6 @@
               <span class="nav-label">{{ $t('allUsers') }}</span>
             </div>
 
-            <div class="nav-item" :class="{ active: route.name === 'unmatched' }" @click="nav('unmatched')" v-perm="'setting:query'">
-              <div class="nav-icon-box"><Icon icon="solar:inbox-linear" width="16" height="16" /></div>
-              <span class="nav-label">{{ $t('unmatchedTitle') }}</span>
-            </div>
-
             <div
               class="nav-item"
               :class="{ active: route.meta.name === 'sys-setting' || route.name === 'sys-setting' }"

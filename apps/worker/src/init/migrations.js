@@ -3,7 +3,6 @@ import { hasCloudflareEmail, normalizeMailProvider } from '../service/mail-provi
 import { normalizeConfirmation } from '../service/confirmation-policy-service';
 import { emailConst } from '../const/entity-const';
 import { ensureMigrationTable } from './schema';
-import { webhookSchemaStatements, webhookSchemaValid } from './webhook-schema';
 import { domainSchemaStatements, domainSchemaValid } from './domain-schema';
 import { capabilitySchemaStatements, capabilitySchemaValid } from './capability-schema';
 import { cliTokenSchemaStatements, cliTokenSchemaValid } from './cli-token-schema';
@@ -18,6 +17,71 @@ import {
 
 const TURNSTILE_TEST_SECRET = '1x0000000000000000000000000000000AA';
 const TURNSTILE_TEST_SITE_KEY = '3x00000000000000000000FF';
+
+// Historical migration 327 schema helpers. Personal webhooks were removed from
+// the application, but the migration keeps validating/creating the dormant
+// tables so existing databases remain upgradeable.
+const WEBHOOK_TABLE_COLUMNS = {
+	webhook_config: ['account_id', 'user_id', 'url', 'secret', 'enabled', 'mode', 'allowlist', 'revision', 'updated_at'],
+	webhook_delivery: ['event_id', 'account_id', 'user_id', 'email_id', 'mailbox', 'event_type', 'revision', 'status', 'attempts', 'next_at', 'lease_until', 'lease_token', 'http_status', 'error', 'created_at', 'updated_at'],
+};
+
+function webhookSchemaStatements(db) {
+	return [
+		db.prepare(`CREATE TABLE IF NOT EXISTS webhook_config (
+			account_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+			url TEXT NOT NULL, secret TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+			mode TEXT NOT NULL CHECK(mode IN ('all','allowlist')), allowlist TEXT NOT NULL DEFAULT '[]',
+			revision INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL
+		)`),
+		db.prepare(`CREATE TABLE IF NOT EXISTS webhook_delivery (
+			event_id TEXT PRIMARY KEY NOT NULL, account_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+			email_id INTEGER, mailbox TEXT NOT NULL, event_type TEXT NOT NULL, revision INTEGER NOT NULL,
+			status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+			next_at INTEGER NOT NULL, lease_until INTEGER NOT NULL DEFAULT 0, lease_token TEXT NOT NULL DEFAULT '',
+			http_status INTEGER, error TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+			UNIQUE(email_id)
+		)`),
+		db.prepare('CREATE INDEX IF NOT EXISTS idx_webhook_due ON webhook_delivery(status, next_at)'),
+		db.prepare('CREATE INDEX IF NOT EXISTS idx_webhook_owner ON webhook_delivery(user_id, account_id, created_at)'),
+	];
+}
+
+async function webhookSchemaValid(c, allowMissing = false) {
+	const defaults = {
+		webhook_config: { enabled: '0', allowlist: "'[]'", revision: '1' },
+		webhook_delivery: { status: "'pending'", attempts: '0', lease_until: '0', lease_token: "''", error: "''" },
+	};
+	for (const [table, columns] of Object.entries(WEBHOOK_TABLE_COLUMNS)) {
+		const info = (await c.env.db.prepare(`PRAGMA table_info('${table}')`).all()).results || [];
+		if (!info.length && allowMissing) continue;
+		if (info.length !== columns.length || !columns.every(name => info.some(column => column.name === name))) return false;
+		const primary = table === 'webhook_config' ? 'account_id' : 'event_id';
+		const text = new Set(['url','secret','mode','allowlist','event_id','mailbox','event_type','status','lease_token','error']);
+		if (info.some(column => column.type !== (text.has(column.name) ? 'TEXT' : 'INTEGER') || column.pk !== (column.name === primary ? 1 : 0))) return false;
+		if (info.some(column => column.notnull !== (['email_id','http_status'].includes(column.name) || (table === 'webhook_config' && column.name === primary) ? 0 : 1))) return false;
+		if (info.some(column => column.dflt_value !== (defaults[table][column.name] ?? null))) return false;
+		const indexes = (await c.env.db.prepare(`PRAGMA index_list('${table}')`).all()).results || [];
+		if (table === 'webhook_delivery') {
+			let uniqueEmail = false;
+			for (const index of indexes.filter(index => index.unique)) {
+				const fields = (await c.env.db.prepare(`PRAGMA index_info('${index.name.replaceAll("'", "''")}')`).all()).results || [];
+				if (fields.length === 1 && fields[0].name === 'email_id' && !index.partial) uniqueEmail = true;
+			}
+			if (!uniqueEmail) return false;
+		}
+	}
+	for (const [name, columns] of [['idx_webhook_due',['status','next_at']], ['idx_webhook_owner',['user_id','account_id','created_at']]]) {
+		const object = await c.env.db.prepare('SELECT type,tbl_name FROM sqlite_master WHERE name=?').bind(name).first();
+		if (!object && allowMissing) continue;
+		if (object?.type !== 'index' || object.tbl_name !== 'webhook_delivery') return false;
+		const indexes = (await c.env.db.prepare("PRAGMA index_list('webhook_delivery')").all()).results || [];
+		if (!indexes.some(index => index.name === name && !index.unique && !index.partial)) return false;
+		const fields = (await c.env.db.prepare(`PRAGMA index_info('${name}')`).all()).results || [];
+		if (fields.length !== columns.length || fields.some((field, index) => field.name !== columns[index])) return false;
+	}
+	return true;
+}
 
 function legacyAllowedOrigins(value) {
 	if (value === undefined || value === null || value === '') return [];
@@ -53,6 +117,109 @@ function credentialPair(first, second, label) {
 
 export const migrations = {
 	ensureMigrationTable,
+	async v3_31Applied(c) {
+		if (!await this.hasTable(c, 'schema_migrations') || !await this.hasMigrationMarker(c, 331)) return false;
+		if (!await this.hasTable(c, 'setting') || !await this.hasTable(c, 'runtime_config')) return false;
+		for (const table of ['oauth_authorization_code', 'webhook_config', 'webhook_delivery']) {
+			if (await this.hasTable(c, table)) return false;
+		}
+		for (const column of ['oauth_provider_enabled', 'oauth_provider_revision', 'oauth_provider_clients']) {
+			if (await this.hasColumn(c, 'setting', column)) return false;
+		}
+		for (const column of ['oauth_issuer', 'oauth_secret', 'legacy_imported']) {
+			if (await this.hasColumn(c, 'runtime_config', column)) return false;
+		}
+		for (const column of ['id', 'revision', 'allowed_origins', 'turnstile_site_key', 'turnstile_secret', 'update_time']) {
+			if (!await this.hasColumn(c, 'runtime_config', column)) return false;
+		}
+		return true;
+	},
+	async v3_31UpgradePending(c) {
+		return await this.hasTable(c, 'schema_migrations')
+			&& !await this.hasMigrationMarker(c, 331);
+	},
+	async v3_31DB(c) {
+		if (await this.v3_31Applied(c)) return;
+		if (!await this.v3_31UpgradePending(c) || !await this.hasMigrationMarker(c, 330)) {
+			throw new Error('Dormant schema retirement migration requires manual recovery.');
+		}
+		const db = c.env.db;
+		const statements = [];
+		if (await this.hasTable(c, 'cli_token')) {
+			const rows = (await db.prepare("SELECT token_id, scopes FROM cli_token WHERE scopes LIKE '%\"webhook:manage\"%'").all()).results || [];
+			for (const row of rows) {
+				let scopes;
+				try {
+					scopes = JSON.parse(row.scopes);
+				} catch {
+					continue;
+				}
+				if (!Array.isArray(scopes)) continue;
+				const retained = [...new Set(scopes.filter(scope => scope !== 'webhook:manage'))];
+				if (retained.length === scopes.length) continue;
+				statements.push(db.prepare('UPDATE cli_token SET scopes = ? WHERE token_id = ?')
+					.bind(JSON.stringify(retained), row.token_id));
+			}
+		}
+		statements.push(
+			db.prepare('DROP INDEX IF EXISTS idx_oauth_authorization_code_expiry'),
+			db.prepare('DROP TABLE IF EXISTS oauth_authorization_code'),
+			db.prepare('DROP INDEX IF EXISTS idx_webhook_due'),
+			db.prepare('DROP INDEX IF EXISTS idx_webhook_owner'),
+			db.prepare('DROP TABLE IF EXISTS webhook_delivery'),
+			db.prepare('DROP TABLE IF EXISTS webhook_config'),
+		);
+		for (const column of ['oauth_provider_clients', 'oauth_provider_revision', 'oauth_provider_enabled']) {
+			if (await this.hasColumn(c, 'setting', column)) {
+				statements.push(db.prepare(`ALTER TABLE setting DROP COLUMN ${column}`));
+			}
+		}
+		for (const column of ['oauth_secret', 'oauth_issuer', 'legacy_imported']) {
+			if (await this.hasColumn(c, 'runtime_config', column)) {
+				statements.push(db.prepare(`ALTER TABLE runtime_config DROP COLUMN ${column}`));
+			}
+		}
+		statements.push(db.prepare('INSERT OR IGNORE INTO schema_migrations(version) VALUES (331)'));
+		await db.batch(statements);
+		if (!await this.v3_31Applied(c)) throw new Error('Dormant schema retirement migration requires manual recovery.');
+	},
+	async v3_32Applied(c) {
+		if (!await this.hasTable(c, 'schema_migrations') || !await this.hasMigrationMarker(c, 332)) return false;
+		if (!await this.hasTable(c, 'runtime_config')) return false;
+		for (const column of [
+			'id', 'revision', 'allowed_origins', 'turnstile_site_key', 'turnstile_secret',
+			'turnstile_enabled', 'turnstile_failure_threshold', 'update_time',
+		]) {
+			if (!await this.hasColumn(c, 'runtime_config', column)) return false;
+		}
+		return true;
+	},
+	async v3_32UpgradePending(c) {
+		return await this.hasTable(c, 'schema_migrations')
+			&& !await this.hasMigrationMarker(c, 332)
+			&& await this.hasTable(c, 'runtime_config');
+	},
+	async v3_32DB(c) {
+		if (await this.v3_32Applied(c)) return;
+		if (!await this.v3_32UpgradePending(c) || !await this.hasMigrationMarker(c, 331)) {
+			throw new Error('Turnstile settings migration requires manual recovery.');
+		}
+		const db = c.env.db;
+		const statements = [];
+		if (!await this.hasColumn(c, 'runtime_config', 'turnstile_enabled')) {
+			statements.push(
+				db.prepare('ALTER TABLE runtime_config ADD COLUMN turnstile_enabled INTEGER NOT NULL DEFAULT 0 CHECK (turnstile_enabled IN (0, 1))'),
+				db.prepare(`UPDATE runtime_config SET turnstile_enabled =
+					CASE WHEN turnstile_site_key <> '' AND turnstile_secret <> '' THEN 1 ELSE 0 END WHERE id = 1`),
+			);
+		}
+		if (!await this.hasColumn(c, 'runtime_config', 'turnstile_failure_threshold')) {
+			statements.push(db.prepare('ALTER TABLE runtime_config ADD COLUMN turnstile_failure_threshold INTEGER NOT NULL DEFAULT 3 CHECK (turnstile_failure_threshold BETWEEN 1 AND 20)'));
+		}
+		statements.push(db.prepare('INSERT OR IGNORE INTO schema_migrations(version) VALUES (332)'));
+		await db.batch(statements);
+		if (!await this.v3_32Applied(c)) throw new Error('Turnstile settings migration requires manual recovery.');
+	},
 	async v3_30Applied(c) {
 		return await this.hasTable(c, 'schema_migrations') && await this.hasMigrationMarker(c, 330) && await cliTokenSchemaValid(c);
 	},
@@ -91,13 +258,20 @@ export const migrations = {
 		if (!await this.v3_28Applied(c)) throw new Error('Managed domain lifecycle migration requires manual recovery.');
 	},
 	async v3_27Applied(c) {
-		return await this.hasTable(c, 'schema_migrations') && await this.hasMigrationMarker(c, 327) && await webhookSchemaValid(c);
+		if (!await this.hasTable(c, 'schema_migrations') || !await this.hasMigrationMarker(c, 327)) return false;
+		if (await this.hasMigrationMarker(c, 331)) return true;
+		return await webhookSchemaValid(c);
 	},
 	async v3_27UpgradePending(c) {
 		return await this.hasTable(c, 'schema_migrations') && !await this.hasMigrationMarker(c, 327) && await webhookSchemaValid(c, true);
 	},
 	async v3_27DB(c) {
 		if (await this.v3_27Applied(c)) return;
+		if (await this.hasMigrationMarker(c, 331)) {
+			await this.ensureMigrationTable(c);
+			await c.env.db.prepare('INSERT OR IGNORE INTO schema_migrations(version) VALUES (327)').run();
+			return;
+		}
 		if (!await this.v3_27UpgradePending(c)) throw new Error('Webhook migration requires manual recovery.');
 		await c.env.db.batch([...webhookSchemaStatements(c.env.db), c.env.db.prepare('INSERT OR IGNORE INTO schema_migrations(version) VALUES (327)')]);
 		if (!await this.v3_27Applied(c)) throw new Error('Webhook migration requires manual recovery.');
@@ -165,8 +339,9 @@ export const migrations = {
 	},
 
 	async v3_16Applied(c) {
-		return (await this.hasMigrationMarker(c, 317))
-			&& (await this.hasTable(c, 'oauth_authorization_code'));
+		if (!await this.hasTable(c, 'schema_migrations') || !await this.hasMigrationMarker(c, 317)) return false;
+		if (await this.hasMigrationMarker(c, 331)) return true;
+		return await this.hasTable(c, 'oauth_authorization_code');
 	},
 
 	async hasSingleAdminIndex(c) {
@@ -194,7 +369,8 @@ export const migrations = {
 	},
 
 	async v3_20Applied(c) {
-		if (!await this.hasMigrationMarker(c, 320)) return false;
+		if (!await this.hasTable(c, 'schema_migrations') || !await this.hasMigrationMarker(c, 320)) return false;
+		if (await this.hasMigrationMarker(c, 331)) return true;
 		const info = await c.env.db.prepare("PRAGMA table_info('setting')").all();
 		const columns = new Map((info.results || []).map(column => [column.name, column]));
 		for (const name of ['oauth_provider_enabled', 'oauth_provider_revision', 'oauth_provider_clients']) {
@@ -229,6 +405,16 @@ export const migrations = {
 		return !guard;
 	},
 
+	async runtimeConfigRetired(c) {
+		if (!await this.hasTable(c, 'runtime_config')) return false;
+		for (const column of ['id', 'revision', 'allowed_origins', 'turnstile_site_key', 'turnstile_secret', 'update_time']) {
+			if (!await this.hasColumn(c, 'runtime_config', column)) return false;
+		}
+		for (const column of ['oauth_issuer', 'oauth_secret', 'legacy_imported']) {
+			if (await this.hasColumn(c, 'runtime_config', column)) return false;
+		}
+		return true;
+	},
 	async runtimeConfigTableReady(c) {
 		if (!await this.hasTable(c, 'runtime_config')) return false;
 		for (const column of [
@@ -271,6 +457,8 @@ export const migrations = {
 	async v3_22Applied(c) {
 		if (!await this.hasTable(c, 'schema_migrations')) return false;
 		if (!await this.hasMigrationMarker(c, 322)) return false;
+		if (await this.hasMigrationMarker(c, 331)) return true;
+		if (await this.runtimeConfigRetired(c)) return true;
 		let current;
 		try {
 			current = await this.readExistingRuntimeConfig(c);
@@ -301,6 +489,13 @@ export const migrations = {
 
 	async preflightRuntimeConfigMigration(c) {
 		if (await this.v3_22Applied(c)) return { current: true };
+		if (await this.runtimeConfigRetired(c)) {
+			const rows = await c.env.db.prepare('SELECT * FROM setting LIMIT 2').all();
+			if ((rows.results || []).length !== 1) {
+				throw new Error('Legacy runtime configuration requires exactly one setting row.');
+			}
+			return { current: false, retired: true };
+		}
 		const hasUsers = await this.hasTable(c, 'user')
 			&& !!await c.env.db.prepare('SELECT 1 AS found FROM user LIMIT 1').first();
 		const rows = await c.env.db.prepare('SELECT * FROM setting LIMIT 2').all();
@@ -1287,6 +1482,10 @@ export const migrations = {
 
 	async v3_16DB(c) {
 		await this.ensureMigrationTable(c);
+		if (await this.hasMigrationMarker(c, 331)) {
+			await c.env.db.prepare('INSERT OR IGNORE INTO schema_migrations(version) VALUES (317)').run();
+			return;
+		}
 		await c.env.db.prepare(`
 			CREATE TABLE IF NOT EXISTS oauth_authorization_code (
 				code_hash TEXT PRIMARY KEY,
@@ -1370,6 +1569,10 @@ export const migrations = {
 			throw new Error('OAuth provider migration requires exactly one setting row.');
 		}
 		await this.ensureMigrationTable(c);
+		if (await this.hasMigrationMarker(c, 331)) {
+			await c.env.db.prepare('INSERT OR IGNORE INTO schema_migrations(version) VALUES (320)').run();
+			return;
+		}
 		const columns = [
 			['oauth_provider_enabled', 'INTEGER NOT NULL DEFAULT 0'],
 			['oauth_provider_revision', 'INTEGER NOT NULL DEFAULT 0'],
@@ -1444,6 +1647,13 @@ export const migrations = {
 		const plan = await this.preflightRuntimeConfigMigration(c);
 		if (plan.current) return;
 		await this.ensureMigrationTable(c);
+		if (plan.retired) {
+			await c.env.db.prepare('INSERT OR IGNORE INTO schema_migrations(version) VALUES (322)').run();
+			if (!await this.v3_22Applied(c)) {
+				throw new Error('Runtime configuration migration did not produce a complete schema.');
+			}
+			return;
+		}
 		const runtime = plan.runtime;
 		const statements = [
 			c.env.db.prepare(`
@@ -1535,14 +1745,18 @@ export const migrations = {
 		if (!await this.v3_24Applied(c)) throw new Error('Mail provider migration requires manual recovery.');
 	},
 
-	async v3_25Applied(c) {
-		if (!await this.hasTable(c, 'schema_migrations') || !await this.hasMigrationMarker(c, 325)
-			|| !await this.hasTable(c, 'email')) return false;
+	async v3_25ColumnValid(c) {
+		if (!await this.hasTable(c, 'email')) return false;
 		const columns = await c.env.db.prepare(`PRAGMA table_info('email')`).all();
 		const replyTo = (columns.results || []).find(column => column.name === 'reply_to');
 		return replyTo?.type?.toUpperCase() === 'TEXT'
 			&& Number(replyTo.notnull) === 1
 			&& String(replyTo.dflt_value || '').replace(/^['"]|['"]$/g, '') === '[]';
+	},
+
+	async v3_25Applied(c) {
+		if (!await this.hasTable(c, 'schema_migrations') || !await this.hasMigrationMarker(c, 325)) return false;
+		return await this.v3_25ColumnValid(c);
 	},
 
 	async v3_25UpgradePending(c) {
@@ -1554,6 +1768,11 @@ export const migrations = {
 
 	async v3_25DB(c) {
 		if (await this.v3_25Applied(c)) return;
+		await this.ensureMigrationTable(c);
+		if (await this.v3_25ColumnValid(c)) {
+			await c.env.db.prepare('INSERT OR IGNORE INTO schema_migrations(version) VALUES (325)').run();
+			if (await this.v3_25Applied(c)) return;
+		}
 		if (!await this.v3_25UpgradePending(c)) {
 			throw new Error('Reply-To migration requires manual recovery.');
 		}

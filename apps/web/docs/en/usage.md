@@ -52,6 +52,6 @@ Personal settings manage language, forwarding, CLI tokens and Google linking. Fo
 
 Internal incoming mail also follows the recipient mailbox's forwarding switch, using the recipient's sending channel and quota. The forwarded copy is sent from that mailbox with Reply-To pointing to the original sender; body, inline images and attachments are preserved, without Bcc addresses. If forwarding fails or is unconfirmed, the original stays in the inbox and its details show a failure notice. Check the channel, quota and forwarding settings before retrying an unconfirmed attempt.
 
-Changing your password invalidates old credentials, sessions, all personal CLI tokens and previously unredeemed OAuth authorization codes. Sign in again and create a new token if needed. See [CLI / Agent](/docs/en/cli) for scripts.
+Changing your password invalidates old credentials, sessions and all personal CLI tokens. Sign in again and create a new token if needed. See [CLI / Agent](/docs/en/cli) for scripts.
 
 The lower-left user menu provides themes and shortcut help. Press C to compose, Ctrl / Command + K to search, and ? for shortcuts.

@@ -229,18 +229,6 @@ export function brandAssetUpload(formData, config = {}) {
     return http.post('/setting/brand-assets', formData, config);
 }
 
-export function oauthProviderConfig() {
-    return http.get('/setting/oauth-provider');
-}
-
-export function oauthProviderSetEnabled(enabled, revision) {
-    return http.put('/setting/oauth-provider/enabled', { enabled, revision });
-}
-
-export function oauthProviderSetClients(revision, clients) {
-    return http.put('/setting/oauth-provider/clients', { revision, clients });
-}
-
 export function upgradeDatabase() {
     return http.post('/admin/upgrade');
 }
@@ -276,10 +264,6 @@ export function runtimeConfigQuery() {
 
 export function runtimeConfigSet(config) {
     return http.put('/setting/runtime', config);
-}
-
-export function revealOauthSecret(password) {
-    return http.post('/setting/runtime/oauth-secret', { password }, { noMsg: true });
 }
 
 

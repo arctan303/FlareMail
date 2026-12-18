@@ -7,14 +7,13 @@
         </div>
         <div>
           <h3 class="card-title arc-serif-title">{{ $t('aliasCardTitle') }}</h3>
-          <p class="card-desc">{{ $t('aliasCardDesc') }}</p>
         </div>
       </div>
     </div>
     <div class="card-body">
       <!-- 添加别名表单 -->
       <div class="inline-form add-alias-row">
-        <el-input v-model="addForm.localPart" :placeholder="$t('aliasPrefixPlaceholder')" class="alias-input" @keyup.enter="addAccount">
+        <el-input v-model="addForm.localPart" name="alias-local-part" autocomplete="off" :placeholder="$t('aliasPrefixPlaceholder')" class="alias-input" @keyup.enter="addAccount">
           <template #append>
             <el-select v-model="addForm.suffix" style="width: 145px">
               <el-option :label="item" :value="item" v-for="item in domainList" :key="item"/>
@@ -29,7 +28,6 @@
 
       <div class="default-sender-form" v-loading="defaultSenderLoading">
         <label id="default-sender-label">{{ $t('mailRecovery.defaultSender') }}</label>
-        <p class="card-desc">{{ $t('mailRecovery.defaultSenderDescription') }}</p>
         <div class="inline-form">
           <el-select v-model="defaultSenderId" :aria-label="$t('mailRecovery.defaultSender')" :disabled="defaultSenderLoading || defaultSenderSaving" :placeholder="$t('mailRecovery.chooseSender')">
             <el-option v-for="item in activeSenderAccounts" :key="item.accountId" :value="item.accountId" :label="item.email" />
@@ -130,7 +128,6 @@
         <el-button text @click="toggleDeletedAliases">{{ $t(showDeletedAliases ? 'mailRecovery.hideAliases' : 'mailRecovery.showAliases') }}</el-button>
         <section v-if="showDeletedAliases" v-loading="deletedLoading" class="deleted-alias-section">
           <h4>{{ $t('mailRecovery.aliasesTitle') }}</h4>
-          <p class="card-desc">{{ $t('mailRecovery.aliasesDescription') }}</p>
           <p v-if="deletedError" class="default-sender-error" role="alert">{{ deletedError }}</p>
           <el-table :data="deletedAccounts" :empty-text="$t('mailRecovery.aliasesEmpty')">
             <el-table-column prop="email" :label="$t('mailboxAddress')" min-width="200" />

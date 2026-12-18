@@ -21,11 +21,10 @@ Select at least one scope when creating a token (the default is `mail:read` only
 | `mail:read` | Read mailbox overviews, messages and attachments; browse and download the attachment library | `GET /cli/overview`, `GET /cli/accounts`, `/cli/emails`, `/cli/emails/:id`, `GET /cli/attachments`, `GET /cli/attachments/:id`, `/cli/attachments/:key` |
 | `mail:send` | Send new messages and reply; upload and delete attachment-library files | `POST /cli/emails/send`, `/cli/emails/:id/reply`, `POST /cli/attachments`, `DELETE /cli/attachments/:id` |
 | `mail:modify` | Mark read/unread and move to trash | `PUT /cli/emails/:id/read`, `DELETE /cli/emails/:id` |
-| `webhook:manage` | Manage incoming webhooks | All `/cli/webhooks/*` endpoints |
 
 A request that needs a scope the token lacks returns 403. An invalid, revoked or expired token returns 401. The token list shows the last-used time (updated at most about once per hour) and expiry; tokens stop working once expired.
 
-Multiple tokens are enabled after database patch v3.30 (patch 330). Before upgrading, only a single token is available (the web UI keeps generate, rotate and revoke). On upgrade, the existing token is migrated to a token named "Default" with all four scopes; its value keeps working, so existing scripts need no changes.
+Multiple tokens are enabled after database patch v3.30 (patch 330). Before upgrading, only a single token is available (the web UI keeps generate, rotate and revoke). On upgrade, the existing token is migrated to a token named "Default" with all three scopes; its value keeps working, so existing scripts need no changes.
 
 Identity changes such as changing the password, unbinding Google, banning or deleting the account, migrating the primary mailbox or renaming a domain revoke every CLI token for that user and require creating a new one.
 
@@ -75,8 +74,6 @@ These endpoints only access the token owner's data. Replace `:id` with a message
 | POST | https://mail.example.com/api/cli/emails/:id/reply | `mail:send` | Reply with quoted history and optional attachments |
 | PUT | https://mail.example.com/api/cli/emails/:id/read | `mail:modify` | Mark as read; optional JSON body `{"unread":true}` marks it unread |
 | DELETE | https://mail.example.com/api/cli/emails/:id | `mail:modify` | Move to trash (soft delete) |
-
-All `/cli/webhooks/*` endpoints require `webhook:manage`; see Incoming mail webhooks below.
 
 Default rate limits are shared per user: CLI queries, reads, marking and deletion use CLI_RATE_LIMITER (120/minute); library upload, delete and attachment downloads use EMAIL_RATE_LIMITER (60/minute); sending and replies use SEND_RATE_LIMITER (10/minute). Related Web operations count toward the same limits. Actual limits depend on instance bindings; **when a required native rate-limit binding is missing the endpoint returns 503 instead of falling back to application-level limiting**. These are not independent quotas per endpoint.
 
@@ -156,43 +153,6 @@ The `attachments` array on send and reply accepts two entry shapes, which can be
 
 A reference entry only needs `attachmentId` (the legacy `savedAttachmentId` field is still accepted). Repeating the same ID in one message returns 400; an unknown file or one owned by another user returns 404. Referenced files are copied from the stored object into the message without uploading to R2 again. Message limits stay at 10 attachments and 20 MiB total (inline and referenced combined). Extra fields such as `filename` on a reference entry are ignored; the library record is authoritative.
 
-## Incoming mail webhooks
-
-Available after database patch v3.27; the calling token needs the `webhook:manage` scope. No configuration means no notifications. Settings are independent per mailbox. Personal settings → Security & credentials → Mail webhooks and the CLI manage the same data; no Web setup is required first.
-
-| Method | Path (under /api) | Purpose |
-| --- | --- | --- |
-| GET | /cli/webhooks/:accountId | Read settings and revision; never returns an existing secret |
-| PUT | /cli/webhooks/:accountId | Set revision, url, enabled, mode, allowlist and optional secret |
-| DELETE | /cli/webhooks/:accountId?revision=current | Delete settings/secret and cancel queued events; retain a revision tombstone |
-| POST | /cli/webhooks/:accountId/secret | Rotate secret with {"revision":current} |
-| POST | /cli/webhooks/:accountId/test | Test the saved endpoint, even when disabled |
-| GET | /cli/webhooks/:accountId/deliveries | Latest 50 records; pass nextBefore as before for the next page |
-| POST | /cli/webhooks/:accountId/deliveries/:eventId/retry | Retry a failed event younger than 24 hours with an unchanged configuration revision |
-
-GET the revision first (0 when never configured), then PUT. Explicitly choose `mode`: `all` or `allowlist`. An empty allowlist sends no notifications; excluded messages are still received. Up to 100 full addresses are trimmed and matched case-insensitively against MIME From addresses, never display names. **Address filtering does not authenticate senders or guarantee protection from spoofing.** Mail content remains untrusted input.
-
-```sh
-curl --fail-with-body -sS -X PUT 'https://mail.example.com/api/cli/webhooks/1' \
-  -H 'Authorization: Bearer <YOUR_CLI_TOKEN>' \
-  -H 'Content-Type: application/json' \
-  --data '{"revision":0,"url":"https://assistant.example.com/mail","enabled":true,"mode":"allowlist","allowlist":["owner@example.com"]}'
-```
-
-Use a public HTTPS hostname on port 443. IP literals, internal hostnames, URL credentials and fragments are rejected; redirects are not followed. Hostnames resolving to IPv6 are accepted; verify actual Worker-to-IPv6 connectivity with a test after deployment. Secrets are separate from CLI Tokens: 32–256 printable ASCII characters without spaces. Omit secret on creation to generate one, returned only once; rotation also returns it once. Omit secret on updates to retain it. Reads and delivery records never return secrets.
-
-External and internal mail generate a POST only after mail and attachments are saved (v1 fields; receivers should ignore unknown fields):
-
-```json
-{"event":"email.received","eventId":"stable-event-id","emailId":1001,"mailbox":"xiaoa@example.com"}
-```
-
-The `X-FlareMail-Webhook-Secret` header carries the shared secret. The JSON notification contains no email body, attachments or CLI Token. Verify the secret, deduplicate by eventId, enqueue durably and promptly return any 2xx; then fetch emailId with your own CLI Token. `webhook.test` has emailId null and is not new mail. Each message has one event; the receiver decides queueing, batching and waking. An acknowledged delivery does not confirm assistant completion or mark mail as read.
-
-Delivery is attempted immediately. Every-minute Cron recovers failed work, up to 3 events per run. Each request times out after 8 seconds. Each automatic cycle allows 5 attempts with approximate delays of 1 minute, 5 minutes, 30 minutes and 2 hours, affected by scheduling/backlog. Events expire after 24 hours. A lost acknowledgment can cause duplicates with the same eventId; manual retry starts another finite cycle with that ID.
-
-Records show pending/sending/delivered/failed/cancelled, attempts, httpStatus, fixed error reasons and timestamps. Terminal records are cleaned after 7 days; response bodies are not retained. Tests/retries share send rate limits; other operations share query limits. Every configuration update increments revision and cancels older queued events without backfilling historical mail. An HTTP request already in flight cannot be recalled. On 409, refresh before editing. Notification failure does not prevent mail receipt; use afterId for occasional recovery.
-
 ## Send and reply
 
 New mail requires `to`, `subject`, a plain-text `body`, and `requestId`. `to` accepts one address or an array. Optional `cc` and `bcc` accept address arrays, with at most 20 unique recipients in total. Set `accountId` to choose a sender explicitly. If omitted, the server uses the default sender from your web settings, then falls back to your active primary mailbox or another active mailbox if needed. An optional `html` field supplies an HTML body (when non-empty it replaces the HTML generated from `body`; `body` remains the plain-text alternative).
@@ -245,7 +205,7 @@ Each `attachments` entry is either `{"attachmentId":"…"}` or an inline `{"file
 
 `tools/list` returns only tools allowed by the current token scopes; `tools/call` checks scopes again and returns JSON-RPC error `-32003` with the required scope when missing. Unknown tools or invalid argument types return `-32602`.
 
-Tool execution failures (missing message, invalid input, rate limits) return an MCP tool error: `result.isError` is true and the text content is JSON shaped like `{"error":"...","status":400}`. Attachment downloads can use `download_attachment`, `GET /cli/attachments/:id` (library or regular attachment) or `GET /cli/attachments/:key` (by key) with the same token. MCP provides message deletion and attachment-library tools; webhook and mailbox management remain CLI/Web only.
+Tool execution failures (missing message, invalid input, rate limits) return an MCP tool error: `result.isError` is true and the text content is JSON shaped like `{"error":"...","status":400}`. Attachment downloads can use `download_attachment`, `GET /cli/attachments/:id` (library or regular attachment) or `GET /cli/attachments/:key` (by key) with the same token. MCP provides message deletion and attachment-library tools; mailbox management remains CLI/Web only.
 
 ## Agent instructions
 

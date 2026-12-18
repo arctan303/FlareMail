@@ -2,7 +2,7 @@
   <div class="setting-card arc-card">
     <div class="card-header"><div class="header-left-group">
       <div class="header-icon"><Icon icon="solar:server-square-linear" width="20" height="20" /></div>
-      <div><h3 class="card-title arc-serif-title">{{ $t('sysDomainsTitle') }}</h3><p class="card-desc">{{ $t('sysDomainsDesc') }}</p></div>
+      <div><h3 class="card-title arc-serif-title">{{ $t('sysDomainsTitle') }}</h3></div>
     </div></div>
     <div class="card-body">
       <div v-if="loading" class="domain-loading" role="status">{{ $t('sysDomainsLoading') }}</div>
@@ -21,7 +21,7 @@
       <p v-else class="domain-empty">{{ $t('sysDomainsEmpty') }}</p>
       <p v-if="!loading && !error && !managementReady" class="domain-hint">{{ $t('domainManagement.upgradeRequired') }}</p>
       <div class="domain-add-row">
-        <el-input :disabled="unavailable" :aria-label="$t('sysDomainsInputLabel')" v-model="newDomain" :placeholder="$t('sysDomainsPlaceholder')" class="input-standard" @keyup.enter="addDomain" />
+        <el-input :disabled="unavailable" :aria-label="$t('sysDomainsInputLabel')" v-model="newDomain" name="managed-domain" autocomplete="off" :placeholder="$t('sysDomainsPlaceholder')" class="input-standard" @keyup.enter="addDomain" />
         <el-button type="primary" class="arc-btn" :loading="saving" :disabled="unavailable || !newDomain.trim()" @click="addDomain">{{ $t('sysDomainsAdd') }}</el-button>
       </div>
       <div class="info-callout"><Icon icon="solar:info-circle-linear" width="16" height="16" class="callout-icon" /><div class="callout-content"><p>{{ $t('sysDomainsCallout') }}</p></div></div>

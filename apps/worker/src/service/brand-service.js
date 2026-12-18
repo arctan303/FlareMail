@@ -280,7 +280,7 @@ const brandService = {
 			title: brand.title,
 			autoRefresh: settingRow.autoRefresh,
 			send: settingRow.send,
-			siteKey: runtime.turnstile.siteKey || null,
+			siteKey: runtime.turnstile.enabled ? runtime.turnstile.siteKey || null : null,
 			domainList,
 			loginDomain: settingRow.loginDomain,
 			siteDescription: brand.siteDescription,

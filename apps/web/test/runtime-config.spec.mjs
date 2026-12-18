@@ -1,18 +1,62 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildRuntimePatch, currentOrigin, generateRuntimeSecret, normalizeOriginList, normalizeRuntimeConfig, setRuntimeConfigLocale } from '../src/utils/runtime-config.js'
+import { buildRuntimePatch, normalizeOriginList, normalizeRuntimeConfig, setRuntimeConfigLocale } from '../src/utils/runtime-config.js'
 
-const baseline = normalizeRuntimeConfig({ revision: 7, allowedOrigins: [], turnstile: { siteKey: 'site-key', secretConfigured: true }, oauth: { issuer: 'https://mail.example.com', secretConfigured: true } })
+const baseline = normalizeRuntimeConfig({
+  revision: 7,
+  allowedOrigins: [],
+  turnstile: { enabled: true, siteKey: 'site-key', secretConfigured: true, failureThreshold: 3 },
+})
 
 test('runtime patch contains only changed sections and keeps blank secrets', () => {
-  const patch = buildRuntimePatch({ allowedOrigins: 'https://app.example.com\n', turnstile: { siteKey: 'site-key', secretInput: '', secretAction: 'keep' }, oauth: { issuer: 'https://mail.example.com', secretInput: '', secretAction: 'keep' } }, baseline)
+  const patch = buildRuntimePatch({
+    allowedOrigins: 'https://app.example.com\n',
+    turnstile: { enabled: true, siteKey: 'site-key', secretInput: '', secretAction: 'keep', failureThreshold: 3 },
+  }, baseline)
   assert.deepEqual(patch, { revision: 7, allowedOrigins: ['https://app.example.com'] })
   assert.equal(JSON.stringify(patch).includes('secret'), false)
 })
 
-test('secret clear and replace carry each section primary key', () => {
-  const patch = buildRuntimePatch({ allowedOrigins: [], turnstile: { siteKey: 'site-key', secretInput: '', secretAction: 'clear' }, oauth: { issuer: 'https://mail.example.com', secretInput: 'new-secret', secretAction: 'keep' } }, baseline)
-  assert.deepEqual(patch, { revision: 7, turnstile: { siteKey: '', secretAction: 'clear' }, oauth: { issuer: 'https://mail.example.com', secretAction: 'replace', secret: 'new-secret' } })
+test('secret clear carries the section primary key and disables the switch', () => {
+  const patch = buildRuntimePatch({
+    allowedOrigins: [],
+    turnstile: { enabled: false, siteKey: 'site-key', secretInput: '', secretAction: 'clear', failureThreshold: 3 },
+  }, baseline)
+  assert.deepEqual(patch, { revision: 7, turnstile: { enabled: false, siteKey: '', secretAction: 'clear' } })
+})
+
+test('turnstile can be switched off without clearing keys and threshold changes are sent', () => {
+  const disabled = buildRuntimePatch({
+    allowedOrigins: [],
+    turnstile: { enabled: false, siteKey: 'site-key', secretInput: '', secretAction: 'keep', failureThreshold: 3 },
+  }, baseline)
+  assert.deepEqual(disabled, { revision: 7, turnstile: { enabled: false, siteKey: 'site-key', secretAction: 'keep' } })
+
+  const threshold = buildRuntimePatch({
+    allowedOrigins: [],
+    turnstile: { enabled: true, siteKey: 'site-key', secretInput: '', secretAction: 'keep', failureThreshold: 5 },
+  }, baseline)
+  assert.deepEqual(threshold, { revision: 7, turnstile: { siteKey: 'site-key', secretAction: 'keep', failureThreshold: 5 } })
+
+  const emptyBaseline = normalizeRuntimeConfig({
+    revision: 8,
+    allowedOrigins: [],
+    turnstile: { enabled: false, siteKey: '', secretConfigured: false, failureThreshold: 3 },
+  })
+  assert.throws(
+    () => buildRuntimePatch({
+      allowedOrigins: [],
+      turnstile: { enabled: true, siteKey: '', secretInput: '', secretAction: 'keep', failureThreshold: 3 },
+    }, emptyBaseline),
+    /配置站点密钥/,
+  )
+  assert.throws(
+    () => buildRuntimePatch({
+      allowedOrigins: [],
+      turnstile: { enabled: false, siteKey: 'site-key', secretInput: '', secretAction: 'keep', failureThreshold: 21 },
+    }, baseline),
+    /1 到 20/,
+  )
 })
 
 test('origins reject paths while allowing strict HTTP or HTTPS origins', () => {
@@ -24,14 +68,19 @@ test('origins reject paths while allowing strict HTTP or HTTPS origins', () => {
 test('malformed runtime response is rejected without a saveable empty draft', () => {
   assert.equal(normalizeRuntimeConfig(null), null)
   assert.equal(normalizeRuntimeConfig({ revision: 1, allowedOrigins: ['https://good.example'] }), null)
-  assert.equal(normalizeRuntimeConfig({ revision: 1, allowedOrigins: [], turnstile: { siteKey: '', secretConfigured: false }, oauth: { issuer: 'http://localhost:8787', secretConfigured: false } }), null)
-  assert.equal(normalizeRuntimeConfig({ revision: 1, allowedOrigins: [], turnstile: { siteKey: '', secretConfigured: false }, oauth: { issuer: '', secretConfigured: false } }).oauth.issuer, '')
-})
-
-test('issuer suggestion is a normalized current origin and secrets are random', () => {
-  assert.equal(currentOrigin({ protocol: 'https:', host: 'mail.example.com' }), 'https://mail.example.com')
-  const secret = generateRuntimeSecret(32)
-  assert.match(secret, /^[0-9a-f]{64}$/)
+  assert.equal(normalizeRuntimeConfig({ revision: 1, allowedOrigins: [], turnstile: { siteKey: 1, secretConfigured: false } }), null)
+  assert.equal(normalizeRuntimeConfig({
+    revision: 1, allowedOrigins: [], turnstile: { enabled: false, siteKey: '', secretConfigured: false },
+  }), null)
+  assert.equal(normalizeRuntimeConfig({
+    revision: 1, allowedOrigins: [], turnstile: { enabled: false, siteKey: '', secretConfigured: false, failureThreshold: 0 },
+  }), null)
+  assert.equal(normalizeRuntimeConfig({
+    revision: 1, allowedOrigins: [], turnstile: { enabled: 'false', siteKey: '', secretConfigured: false, failureThreshold: 3 },
+  }), null)
+  assert.deepEqual(normalizeRuntimeConfig({
+    revision: 1, allowedOrigins: [], turnstile: { enabled: false, siteKey: '', secretConfigured: false, failureThreshold: 3 },
+  }).turnstile, { enabled: false, siteKey: '', secretConfigured: false, failureThreshold: 3 })
 })
 function catchError(fn) {
   try { fn() } catch (error) { return error }

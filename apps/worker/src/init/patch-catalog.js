@@ -21,9 +21,11 @@ export const SCHEMA_PATCH_CATALOG = [
 	{ version: 328, label: 'v3.28', descKey: 'schemaPatch328' },
 	{ version: 329, label: 'v3.29', descKey: 'schemaPatch329' },
 	{ version: 330, label: 'v3.30', descKey: 'schemaPatch330' },
+	{ version: 331, label: 'v3.31', descKey: 'schemaPatch331' },
+	{ version: 332, label: 'v3.32', descKey: 'schemaPatch332' },
 ];
 
-export const LATEST_SCHEMA_VERSION = 330;
+export const LATEST_SCHEMA_VERSION = 332;
 
 export function getPatchMeta(version) {
 	const numeric = Number(version);

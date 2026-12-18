@@ -1,12 +1,9 @@
 <template>
   <el-scrollbar class="setting-scroll">
-    <div class="setting-page">
+    <div class="setting-page" ref="pageRef">
       <!-- 页面头部：跟随当前分区 -->
       <div class="page-header">
-        <div class="page-title-group">
-          <h2 class="page-title arc-serif-title">{{ $t(activeSectionMeta.label) }}</h2>
-          <p class="page-desc">{{ $t(activeSectionMeta.desc) }}</p>
-        </div>
+        <h2 class="page-title arc-serif-title">{{ $t(activeSectionMeta.label) }}</h2>
       </div>
 
       <!-- 分区 1: 个人资料与偏好 -->
@@ -37,7 +34,6 @@
         <div v-show="activeSection === 'security'" class="section-panel">
           <GoogleOauthCard :run-sensitive="runSensitive" />
           <CliTokenCard :run-sensitive="runSensitive" />
-          <WebhookCard v-if="activeSection === 'security'" />
         </div>
       </transition>
 
@@ -60,7 +56,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -70,16 +66,17 @@ import ThemeCard from './components/ThemeCard.vue'
 import AliasManagerCard from './components/AliasManagerCard.vue'
 import EmailForwardingCard from './components/EmailForwardingCard.vue'
 import CliTokenCard from './components/CliTokenCard.vue'
-import WebhookCard from './components/WebhookCard.vue'
 import GoogleOauthCard from './components/GoogleOauthCard.vue'
 import PasswordChangeDialog from './components/PasswordChangeDialog.vue'
 import RecentAuthDialog from './components/RecentAuthDialog.vue'
 import { recentAuthPassword, recentAuthStatus } from '@/request/my.js'
 import { createRecentAuthCoordinator } from '@/utils/recent-auth.js'
+import { hardenAutofill } from '@/utils/autofill-guard.js'
 import { getUserSettingSection, resolveUserSettingSection } from './sections.js'
 
 const { t } = useI18n()
 const route = useRoute()
+const pageRef = ref()
 const activeSection = computed(() => resolveUserSettingSection(route.query.tab))
 const activeSectionMeta = computed(() => getUserSettingSection(activeSection.value))
 const pwdShow = ref(false)
@@ -178,6 +175,9 @@ async function openPasswordDialog() {
   }
 }
 
+onMounted(() => hardenAutofill(pageRef.value))
+onActivated(() => hardenAutofill(pageRef.value))
+
 onBeforeUnmount(() => {
   disposed = true
   settleRecentAuthentication(false)
@@ -208,24 +208,12 @@ onBeforeUnmount(() => {
 .page-header {
   padding: 4px 4px 10px;
 
-  .page-title-group {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-
-    .page-title {
-      font-size: 22px;
-      font-weight: 700;
-      color: var(--text-strong);
-      margin: 0;
-      letter-spacing: -0.02em;
-    }
-
-    .page-desc {
-      font-size: 13.5px;
-      color: var(--muted);
-      margin: 0;
-    }
+  .page-title {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text-strong);
+    margin: 0;
+    letter-spacing: -0.02em;
   }
 }
 

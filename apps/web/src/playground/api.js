@@ -127,12 +127,6 @@ export function createPlaygroundApi(locale='zh') {
             if (!savedFiles.delete(path.split('/').at(-1))) fail('常用附件已移除。', 'The saved attachment was removed.', 404);
             return {};
         }
-        if (method === 'GET' && /^\/my\/webhooks\/\d+(\/deliveries)?$/.test(path)) {
-            const accountId = Number(path.split('/')[3]);
-            if (!myAccounts().some(a => a.accountId === accountId)) fail('邮箱不存在。', 'Mailbox not found.', 404);
-            return path.endsWith('/deliveries') ? { list: [], nextBefore: null }
-                : { accountId, url: '', enabled: false, mode: null, allowlist: [], hasSecret: false, revision: 0 };
-        }
         if(method!=='GET' && /^\/(setting|admin|my|user|unmatched)\//.test(path) && key!=='PUT /my/locale')
             fail('体验中的设置仅供查看，语言与外观可以切换。','Settings are read-only in the experience. Language and appearance can be changed.');
         switch(key){
@@ -354,20 +348,15 @@ export function createPlaygroundApi(locale='zh') {
         case 'GET /setting/runtime': return clone(state.runtime);
         case 'PUT /setting/runtime':
             if(d.allowedOrigins)state.runtime.allowedOrigins=d.allowedOrigins;
-            for(const field of ['oauth','turnstile'])if(d[field]){
-                const value=d[field];
-                if(value.issuer!==undefined)state.runtime[field].issuer=value.issuer;
-                if(value.siteKey!==undefined)state.runtime[field].siteKey=value.siteKey;
-                if(value.secretAction==='replace'){state.runtime[field].secretConfigured=true;if(field==='oauth')state.oauthSecret=value.secret;}
-                if(value.secretAction==='clear'){state.runtime[field].secretConfigured=false;if(field==='oauth')state.oauthSecret='';}
+            if(d.turnstile){
+                const value=d.turnstile;
+                if(value.enabled!==undefined)state.runtime.turnstile.enabled=value.enabled;
+                if(value.failureThreshold!==undefined)state.runtime.turnstile.failureThreshold=value.failureThreshold;
+                if(value.siteKey!==undefined)state.runtime.turnstile.siteKey=value.siteKey;
+                if(value.secretAction==='replace')state.runtime.turnstile.secretConfigured=true;
+                if(value.secretAction==='clear')state.runtime.turnstile.secretConfigured=false;
             }
             state.runtime.revision++;return clone(state.runtime);
-        case 'POST /setting/runtime/oauth-secret':
-            if(!String(d.password||'').trim())fail('请输入任意非空示例密码。','Enter any non-empty sample password.');
-            return {secret:state.oauthSecret};
-        case 'GET /setting/oauth-provider': return clone({...state.provider,issuerReady:!!state.runtime.oauth.issuer,secretReady:state.runtime.oauth.secretConfigured});
-        case 'PUT /setting/oauth-provider/enabled': state.provider.enabled=d.enabled;state.provider.revision++;return clone(state.provider);
-        case 'PUT /setting/oauth-provider/clients': state.provider.clients=clone(d.clients);state.provider.revision++;return clone(state.provider);
         case 'POST /setting/brand-assets': {
             const type=d.get('type'),logo=d.get('file');
             if(type==='logo'&&logo instanceof Blob)state.settings.siteLogo=objectUrl(logo);

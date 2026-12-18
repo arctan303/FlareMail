@@ -98,13 +98,11 @@ export function sanitizeRestoredDatabase(db) {
     // Passwords and third-party identity links remain valid for an interactive
     // login. Every issued capability is invalidated before SQL leaves this host.
     update('user', {cli_token: "''", session_epoch: 'session_epoch+1', preserved_session_hash: "''"});
-    update('setting', {cli_token: "''", oauth_provider_revision: 'oauth_provider_revision+1'});
+    update('setting', {cli_token: "''"});
     update('mail_delivery_config', {secret: "''", revision: 'revision+1'});
-    for (const table of ['cli_token', 'oauth_authorization_code', 'verify_record', 'admin_confirmation', 'session_revocation', 'installation_guard']) {
+    for (const table of ['cli_token', 'verify_record', 'admin_confirmation', 'session_revocation', 'installation_guard']) {
         if (hasTable(db, table)) db.exec(`DELETE FROM ${quote(table)}`);
     }
-    // Historical pending delivery must not notify callbacks again on restore.
-    if (hasTable(db, 'webhook_delivery')) db.exec("UPDATE webhook_delivery SET status='cancelled',lease_until=0,lease_token='',error='instance_restored' WHERE status IN ('pending','sending')");
     if (hasTable(db, 'installation_state')) db.exec('UPDATE installation_state SET revision=revision+1');
 }
 

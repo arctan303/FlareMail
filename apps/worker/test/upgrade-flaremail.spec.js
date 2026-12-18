@@ -11,10 +11,37 @@ import baseline from './fixtures/schema-318.json';
 const PASSWORD = 'upgrade-fixture-password-2026';
 const SETUP_SECRET = 'upgrade-fixture-setup-token-2026';
 const CLI_HASH = 'sha256$' + 'a'.repeat(64);
-const EXISTING_ACCESS_TOKEN = 't'.repeat(43);
 const ATTACHMENT_KEY = 'attachments/upgrade-fixture/kept.txt';
-const BUSINESS_TABLES = ['user', 'account', 'email', 'attachments', 'contact', 'star', 'oauth_authorization_code'];
+const BUSINESS_TABLES = ['user', 'account', 'email', 'attachments', 'contact', 'star'];
 const allow = { limit: async () => ({ success: true }) };
+
+async function columnNames(table) {
+  return (await env.db.prepare(`PRAGMA table_info('${table}')`).all()).results.map(column => column.name);
+}
+
+async function tableNames() {
+  return (await env.db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all()).results.map(row => row.name);
+}
+
+async function expectDormantSchemaRetired() {
+  const tables = await tableNames();
+  for (const table of ['oauth_authorization_code', 'webhook_config', 'webhook_delivery']) {
+    expect(tables, table).not.toContain(table);
+  }
+  const settingColumns = await columnNames('setting');
+  for (const column of ['oauth_provider_enabled', 'oauth_provider_revision', 'oauth_provider_clients']) {
+    expect(settingColumns, column).not.toContain(column);
+  }
+  const runtimeColumns = await columnNames('runtime_config');
+  for (const column of ['oauth_issuer', 'oauth_secret', 'legacy_imported']) {
+    expect(runtimeColumns, column).not.toContain(column);
+  }
+  for (const column of ['turnstile_enabled', 'turnstile_failure_threshold']) {
+    expect(runtimeColumns, column).toContain(column);
+  }
+  expect(await env.db.prepare('SELECT version FROM schema_migrations WHERE version = 331').first()).toEqual({ version: 331 });
+  expect(await env.db.prepare('SELECT version FROM schema_migrations WHERE version = 332').first()).toEqual({ version: 332 });
+}
 
 function runtimeEnv() {
   return {
@@ -73,7 +100,7 @@ async function cliTokenSnapshot() {
     user_id: row.user_id,
     name: '',
     token_hash: row.cli_token,
-    scopes: '["mail:read","mail:send","mail:modify","webhook:manage"]',
+    scopes: '["mail:read","mail:send","mail:modify"]',
     last_used_at: null,
     expires_at: null,
   }));
@@ -91,7 +118,6 @@ async function businessSnapshot() {
   rows.cli_token = await cliTokenSnapshot();
   rows.attachmentBody = await (await env.r2.get(ATTACHMENT_KEY)).text();
   rows.keptSession = await env.kv.get('upgrade:kept-session');
-  rows.keptProviderToken = await env.kv.get('oauth:provider:token:' + await cryptoUtils.hashSecret(EXISTING_ACCESS_TOKEN));
   return rows;
 }
 
@@ -147,8 +173,6 @@ async function restoreFrozen318() {
     .bind('fixture-code-hash', 'fixture-site', 'https://site.example.net/callback', 1, 'fixture-challenge', 1, 9999999999999).run();
   await env.r2.put(ATTACHMENT_KEY, 'kept attachment');
   await env.kv.put('upgrade:kept-session', 'existing-session-marker');
-  const existingUser = await env.db.prepare('SELECT password FROM user WHERE user_id=1').first();
-  await env.kv.put('oauth:provider:token:' + await cryptoUtils.hashSecret(EXISTING_ACCESS_TOKEN), JSON.stringify({clientId:'fixture-site',userId:1,credentialFingerprint:await cryptoUtils.hashSecret(existingUser.password)}), {expirationTtl:300});
   await env.kv.put(KvConst.SETTING, '{"title":"stale cached title"}');
 }
 
@@ -173,12 +197,10 @@ describe('upgrades from the frozen pre-FlareMail 318 database', () => {
     expect((await (await api('/api/setup/status')).json()).data.upgradeRequired).toBe(false);
     expect((await (await api('/api/setting/websiteConfig')).json()).data.title).toBe('My existing mailbox');
 
-    expect(afterSetting.oauth_provider_enabled).toBe(0);
-    expect(afterSetting.oauth_provider_revision).toBe(0);
-    expect(JSON.parse(afterSetting.oauth_provider_clients)).toEqual([]);
-    const existingIdentity = await (await api('/oauth/userinfo', {headers:{Authorization:'Bearer '+EXISTING_ACCESS_TOKEN}})).json();
-    expect(existingIdentity.sub).toBe('1');
-    expect(existingIdentity.email).toBe(env.FLAREMAIL_ADMIN_EMAIL);
+    await expectDormantSchemaRetired();
+    expect(afterSetting).not.toHaveProperty('oauth_provider_enabled');
+    expect(afterSetting).not.toHaveProperty('oauth_provider_revision');
+    expect(afterSetting).not.toHaveProperty('oauth_provider_clients');
 
     // Changing the bootstrap environment password during deployment must not
     // reinitialize an existing administrator or change mailbox ownership.
@@ -197,9 +219,6 @@ describe('upgrades from the frozen pre-FlareMail 318 database', () => {
     await dbInit.migrate(context());
     await env.db.prepare("UPDATE setting SET title=?, site_description=?, site_logo=?, login_copy=?, site_links=?")
       .bind('Configured mailbox', 'Saved description', 'https://images.example.net/logo.png', '{"subtitle":"Saved subtitle"}', '[{"label":"Home","url":"https://site.example.net"}]').run();
-		await env.db.prepare('UPDATE setting SET oauth_provider_enabled=1,oauth_provider_revision=9,oauth_provider_clients=?').bind(JSON.stringify([{clientId:'saved-site',displayName:'My site',enabled:true,redirects:[{redirectUri:'https://site.example.net/callback',silentFrameAncestor:'https://site.example.net'}]}])).run();
-		await env.db.prepare(`UPDATE runtime_config SET oauth_issuer = ?, oauth_secret = ? WHERE id = 1`)
-			.bind('https://mail.example.com', 'fixture-only-repeated-upgrade-secret').run();
     const before = await completeSnapshot();
     await dbInit.migrate(context());
     await dbInit.migrate(context());
@@ -209,6 +228,7 @@ describe('upgrades from the frozen pre-FlareMail 318 database', () => {
 		expect(after.runtime).toEqual(before.runtime);
     expect(after.markers).toEqual(before.markers);
     expect(after.structures).toEqual(before.structures);
+    await expectDormantSchemaRetired();
     const publicConfig = await (await api('/api/setting/websiteConfig')).json();
     expect(publicConfig.data.title).toBe('Configured mailbox');
     expect(publicConfig.data.siteDescription).toBe('Saved description');
@@ -283,8 +303,9 @@ describe('upgrades from the frozen pre-FlareMail 318 database', () => {
     await dbInit.migrate(context());
     const saved = await env.db.prepare('SELECT * FROM setting').first();
     expect(saved.site_description).toBe('saved before provider upgrade');
-    expect(saved.oauth_provider_enabled).toBe(0);
-    expect(saved.oauth_provider_clients).toBe('[]');
+    expect(saved).not.toHaveProperty('oauth_provider_enabled');
+    expect(saved).not.toHaveProperty('oauth_provider_clients');
+    await expectDormantSchemaRetired();
     expect(await businessSnapshot()).toEqual(before);
   });
 

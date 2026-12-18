@@ -18,8 +18,36 @@ const clients = [{
   redirects: [{redirectUri: 'https://site.example.net/callback', silentFrameAncestor: null}],
 }];
 const allow = { limit: async () => ({ success: true }) };
-const businessTables = ['user', 'account', 'email', 'attachments', 'contact', 'star', 'oauth_authorization_code'];
+const businessTables = ['user', 'account', 'email', 'attachments', 'contact', 'star'];
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
+
+async function columnNames(table) {
+  return (await env.db.prepare(`PRAGMA table_info('${table}')`).all()).results.map(column => column.name);
+}
+
+async function tableNames() {
+  return (await env.db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all()).results.map(row => row.name);
+}
+
+async function expectDormantSchemaRetired() {
+  const tables = await tableNames();
+  for (const table of ['oauth_authorization_code', 'webhook_config', 'webhook_delivery']) {
+    expect(tables, table).not.toContain(table);
+  }
+  const settingColumns = await columnNames('setting');
+  for (const column of ['oauth_provider_enabled', 'oauth_provider_revision', 'oauth_provider_clients']) {
+    expect(settingColumns, column).not.toContain(column);
+  }
+  const runtimeColumns = await columnNames('runtime_config');
+  for (const column of ['oauth_issuer', 'oauth_secret', 'legacy_imported']) {
+    expect(runtimeColumns, column).not.toContain(column);
+  }
+  for (const column of ['turnstile_enabled', 'turnstile_failure_threshold']) {
+    expect(runtimeColumns, column).toContain(column);
+  }
+  expect(await env.db.prepare('SELECT version FROM schema_migrations WHERE version = 331').first()).toEqual({ version: 331 });
+  expect(await env.db.prepare('SELECT version FROM schema_migrations WHERE version = 332').first()).toEqual({ version: 332 });
+}
 
 function runtime(overrides = {}) {
   return {
@@ -82,7 +110,7 @@ async function cliTokenSnapshot() {
     user_id: row.user_id,
     name: '',
     token_hash: row.cli_token,
-    scopes: '["mail:read","mail:send","mail:modify","webhook:manage"]',
+    scopes: '["mail:read","mail:send","mail:modify"]',
     last_used_at: null,
     expires_at: null,
   }));
@@ -192,8 +220,15 @@ describe.each([baseline320, baseline321])('upgrade from frozen FlareMail schema 
     const result = await (await request('/api/setup/upgrade', {method:'POST', body:{setupToken:SETUP_SECRET}})).json();
     expect(result.code).toBe(200);
     expect(await snapshot()).toEqual(before.business);
+    await expectDormantSchemaRetired();
     const settings = await env.db.prepare('SELECT * FROM setting').first();
-    for (const [key,value] of Object.entries(before.settings[0])) expect(settings[key],key).toEqual(value);
+    for (const [key,value] of Object.entries(before.settings[0])) {
+      if (['oauth_provider_enabled','oauth_provider_revision','oauth_provider_clients'].includes(key)) continue;
+      expect(settings[key],key).toEqual(value);
+    }
+    for (const key of ['oauth_provider_enabled','oauth_provider_revision','oauth_provider_clients']) {
+      expect(settings).not.toHaveProperty(key);
+    }
     expect((await (await request('/api/setup/status')).json()).data).toMatchObject({setupRequired:false,upgradeRequired:false});
 
     const adminCookie = await login();
@@ -226,11 +261,13 @@ describe.each([baseline320, baseline321])('upgrade from frozen FlareMail schema 
     expect(await fullSnapshot()).toEqual(before);
     const reread = await (await request('/api/admin/domains',{cookie,config})).json();
     expect(reread.data.domains).toEqual(['example.com','example.net','later.example.org']);
-    const provider = await (await request('/api/setting/oauth-provider',{cookie,config})).json();
-    expect(provider.data).toMatchObject({enabled:true,revision:7,clients});
+    await expectDormantSchemaRetired();
+    const tokens = (await env.db.prepare('SELECT scopes FROM cli_token ORDER BY token_id').all()).results;
+    expect(tokens.length).toBeGreaterThan(0);
+    for (const row of tokens) expect(JSON.parse(row.scopes)).not.toContain('webhook:manage');
   });
 
-  it('imports runtime credentials once, keeps database Google values and restricts shared-secret disclosure', async () => {
+  it('imports runtime credentials once and keeps database Google values and secret non-disclosure', async () => {
     await dbInit.migrate(context());
     const adminCookie = await login();
     const memberCookie = await login('member@example.net');
@@ -239,8 +276,10 @@ describe.each([baseline320, baseline321])('upgrade from frozen FlareMail schema 
     expect(state.data).not.toHaveProperty('projectLink');
     expect(state.data).toMatchObject({
       allowedOrigins:['https://extra.example.net'],
-      oauth:{issuer:'https://mail.example.com',secretConfigured:true},
+      turnstile:{siteKey:'',secretConfigured:false},
     });
+    expect(state.data).not.toHaveProperty('oauth');
+    await expectDormantSchemaRetired();
     const generalResponse = await request('/api/setting/query',{cookie:adminCookie});
     const generalText = await generalResponse.text();
     expect(JSON.parse(generalText).data.googleClientId).toBe('saved-google-id');
@@ -249,15 +288,20 @@ describe.each([baseline320, baseline321])('upgrade from frozen FlareMail schema 
       expect(JSON.parse(generalText).data).not.toHaveProperty(field);
       expect(publicData).not.toHaveProperty(field);
     }
+    for (const field of ['oauthProviderEnabled', 'oauthProviderRevision', 'oauthProviderClients']) {
+      expect(JSON.parse(generalText).data).not.toHaveProperty(field);
+      expect(state.data).not.toHaveProperty(field);
+    }
     for (const secret of [PROVIDER_SECRET,'fixture-only-saved-google-secret','fixture-only-saved-resend-token']) {
       expect(generalText).not.toContain(secret);
       expect(JSON.stringify(state)).not.toContain(secret);
     }
     const before = await fullSnapshot();
-    const reveal = await (await request('/api/setting/runtime/oauth-secret',{
+    const reveal = await request('/api/setting/runtime/oauth-secret',{
       method:'POST',cookie:adminCookie,body:{password:PASSWORD},
-    })).json();
-    expect(reveal.data.secret).toBe(PROVIDER_SECRET);
+    });
+    expect(reveal.status).toBe(404);
+    expect(await reveal.text()).not.toContain(PROVIDER_SECRET);
     expect(await fullSnapshot()).toEqual(before);
     for (const options of [
       {cookie:adminCookie,body:{password:'wrong-fixture-password'}},
@@ -267,7 +311,7 @@ describe.each([baseline320, baseline321])('upgrade from frozen FlareMail schema 
     ]) {
       const denied = await request('/api/setting/runtime/oauth-secret',{method:'POST',...options});
       const text = await denied.text();
-      expect(JSON.parse(text).code).not.toBe(200);
+      expect(denied.status).not.toBe(200);
       expect(text).not.toContain(PROVIDER_SECRET);
     }
     const changedEnvironment = runtime({
@@ -280,30 +324,12 @@ describe.each([baseline320, baseline321])('upgrade from frozen FlareMail schema 
     await dbInit.migrate(context(changedEnvironment));
     const reread = await (await request('/api/setting/runtime',{cookie:adminCookie,config:changedEnvironment})).json();
     expect(reread.data).toEqual(state.data);
-    const secondReveal = await (await request('/api/setting/runtime/oauth-secret',{
+    await expectDormantSchemaRetired();
+    const secondReveal = await request('/api/setting/runtime/oauth-secret',{
       method:'POST',cookie:adminCookie,body:{password:PASSWORD},config:changedEnvironment,
-    })).json();
-    expect(secondReveal.data.secret).toBe(PROVIDER_SECRET);
-  });
-
-  it('keeps runtime secrets and saved clients unchanged when authorization is toggled', async () => {
-    await dbInit.migrate(context());
-    const cookie = await login();
-    const reauth = await (await request('/api/my/reauth/password',{method:'POST',cookie,body:{password:PASSWORD}})).json();
-    expect(reauth.code).toBe(200);
-    const runtimeBefore = await (await request('/api/setting/runtime',{cookie})).json();
-    for (const enabled of [false,true]) {
-      const current = await (await request('/api/setting/oauth-provider',{cookie})).json();
-      const saved = await (await request('/api/setting/oauth-provider/enabled',{
-        method:'PUT',cookie,body:{enabled,revision:current.data.revision},
-      })).json();
-      expect(saved.code).toBe(200);
-      expect(saved.data.clients).toEqual(clients);
-      expect((await (await request('/api/setting/runtime',{cookie})).json()).data).toEqual(runtimeBefore.data);
-      const secret = await request('/api/setting/runtime/oauth-secret',{method:'POST',cookie,body:{password:PASSWORD}});
-      expect(secret.headers.get('Cache-Control')).toContain('no-store');
-      expect((await secret.json()).data.secret).toBe(PROVIDER_SECRET);
-    }
+    });
+    expect(secondReveal.status).toBe(404);
+    expect(await secondReveal.text()).not.toContain(PROVIDER_SECRET);
   });
 
   it('rejects recovery writes without valid installation credentials and rejects reinstalling an existing instance', async () => {
@@ -338,8 +364,10 @@ describe.each([baseline320, baseline321])('upgrade from frozen FlareMail schema 
       const cookie = await login();
       const domains = await (await request('/api/admin/domains',{cookie,config})).json();
       expect(domains.data).toMatchObject({domains:['example.com','example.net'],revision:3,managementReady:true});
-      const secret = await (await request('/api/setting/runtime/oauth-secret',{method:'POST',cookie,body:{password:PASSWORD},config})).json();
-      expect(secret.data.secret).toBe(PROVIDER_SECRET);
+      const secret = await request('/api/setting/runtime/oauth-secret',{method:'POST',cookie,body:{password:PASSWORD},config});
+      expect(secret.status).toBe(404);
+      expect(await secret.text()).not.toContain(PROVIDER_SECRET);
+      await expectDormantSchemaRetired();
     });
   }
 

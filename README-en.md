@@ -35,8 +35,7 @@ No sign-in required. Try conversations, search, mailbox switching, composing rep
 - **Everyday mail**: Send, receive, reply, forward, attach files, search message content, star mail, manage contacts and read conversations, with saved drafts and send undo.
 - **Web client**: Responsive layouts, Chinese/English, light/dark themes, keyboard shortcuts and an installable PWA.
 - **CLI / Agent**: Use a personal token to query, read, send and reply to mail. HTML messages provide readable bodies; unread filters and incremental queries are supported.
-- **Incoming webhooks**: Notify a receiver when new mail is ready, for all senders or an optional address allowlist. Manage configuration, secrets, test notifications and delivery records through the Web or CLI.
-- **Administration**: Configure domains, members, branding, Google sign-in and OAuth authorization through the Web. Private R2 attachment storage is optional.
+- **Administration**: Configure domains, members, branding and Google sign-in through the Web. Private R2 attachment storage is optional.
 
 ## Quick deployment
 
@@ -62,7 +61,7 @@ The [online documentation](https://flaremail.arcinks.com/docs/en/introduction) c
 | Use cases | [Your personal domain mailbox](apps/web/docs/en/personal-mailbox.md) · [A mailbox for your assistant](apps/web/docs/en/assistant-mailbox.md) |
 | Mail delivery and use | [Receiving](apps/web/docs/en/receiving.md) · [Sending](apps/web/docs/en/sending.md) · [Everyday use](apps/web/docs/en/usage.md) |
 | Settings and administration | [Configuration](apps/web/docs/en/configuration.md) · [Administration](apps/web/docs/en/administration.md) |
-| Assistants and integrations | [CLI / Agent and webhooks](apps/web/docs/en/cli.md) · [OAuth integration](apps/web/docs/en/oauth.md) |
+| Assistants and integrations | [CLI / Agent](apps/web/docs/en/cli.md) |
 | Maintenance and troubleshooting | [Updates, backups and recovery](apps/web/docs/en/updates.md) · [FAQ](apps/web/docs/en/faq.md) |
 | Development and experience site | [Local development](apps/web/docs/en/getting-started.md) · [Deploy the experience site](apps/web/docs/en/pages.md) |
 

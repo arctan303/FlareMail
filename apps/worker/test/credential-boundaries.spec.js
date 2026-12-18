@@ -10,18 +10,12 @@ import constant from '../src/const/constant';
 import userService from '../src/service/user-service';
 import oauthService from '../src/service/oauth-service';
 import sessionService from '../src/service/session-service';
-import loginService from '../src/service/login-service';
 import { markInstalled } from './installed-instance';
 
 const PASSWORD = 'credential boundary original password';
-const REDIRECT = 'https://app.example.com/auth/callback';
-const SECRET = 'credential-boundary-provider-secret';
 const runtime = {
 	...env,
 	LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
-	OAUTH_AUTHORIZE_RATE_LIMITER: { limit: async () => ({ success: true }) },
-	OAUTH_TOKEN_RATE_LIMITER: { limit: async () => ({ success: true }) },
-	OAUTH_USERINFO_RATE_LIMITER: { limit: async () => ({ success: true }) },
 };
 
 function context(requestEnv = env) {
@@ -43,7 +37,7 @@ async function login(email) {
 	});
 	expect(response.status).toBe(200);
 	const token = response.headers.get('set-cookie').match(/__Host-mail_session=([^;,]+)/)[1];
-	return { cookie: `__Host-mail_session=${token}`, oauthCookie: `__Host-mail_oauth_session=${token}`, hash: await cryptoUtils.hashSecret(token) };
+	return { cookie: `__Host-mail_session=${token}`, hash: await cryptoUtils.hashSecret(token) };
 }
 
 async function fixture({ googleSub = '', legacy = false } = {}) {
@@ -102,25 +96,9 @@ function interceptDatabase(predicate, action, after = false) {
 	};
 }
 
-async function issue(login, requestEnv = runtime) {
-	const query = new URLSearchParams({ response_type: 'code', client_id: 'boundary', redirect_uri: REDIRECT,
-		state: crypto.randomUUID(), code_challenge: await cryptoUtils.hashSecret('v'.repeat(43)), code_challenge_method: 'S256' });
-	const response = await request(`/oauth/authorize?${query}`, { headers: { Cookie: login.oauthCookie } }, requestEnv);
-	return new URL(response.headers.get('location'));
-}
-
-async function redeem(code, requestEnv = runtime) {
-	return request('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-		body: new URLSearchParams({ grant_type: 'authorization_code', client_id: 'boundary', redirect_uri: REDIRECT,
-			client_secret: SECRET, code, code_verifier: 'v'.repeat(43) }) }, requestEnv);
-}
-
 beforeAll(async () => {
 	await dbInit.migrate(context());
 	await markInstalled(env);
-	await env.db.prepare('UPDATE runtime_config SET oauth_issuer = ?, oauth_secret = ? WHERE id = 1').bind('https://mail.example.com', SECRET).run();
-	await env.db.prepare('UPDATE setting SET oauth_provider_enabled = 1, oauth_provider_clients = ?')
-		.bind(JSON.stringify([{ clientId: 'boundary', enabled: true, displayName: 'Boundary', redirects: [{ redirectUri: REDIRECT, silentFrameAncestor: null }] }])).run();
 });
 
 describe.sequential('Google replacement browser session boundary', () => {
@@ -410,75 +388,5 @@ describe.sequential('Google replacement browser session boundary', () => {
 		expect(deny.expires_at).toBeGreaterThanOrEqual(before + constant.TOKEN_EXPIRE * 1000);
 		expect(deny.expires_at).toBeLessThanOrEqual(Date.now() + constant.TOKEN_EXPIRE * 1000);
 		expect(await env.db.prepare('SELECT session_hash FROM session_revocation WHERE session_hash = ?').bind(ordinary.hash).first()).toBeNull();
-	});
-});
-
-describe.sequential('password changes invalidate unused OAuth grants', () => {
-	it('deletes an unused code on password reset while leaving another user code redeemable', async () => {
-		const f = await fixture(); const own = await login(f.email); const another = await fixture(); const other = await login(another.email);
-		const oldCode = (await issue(own)).searchParams.get('code'); const otherCode = (await issue(other)).searchParams.get('code');
-		await userService.resetPassword({ env }, { password: 'credential boundary replacement password' }, f.userId);
-		const response = await redeem(oldCode); expect(response.status).toBe(400); expect(await response.json()).toEqual({ error: 'invalid_grant' });
-		expect((await redeem(otherCode)).status).toBe(200);
-	});
-
-	it('does not insert a code after the password changes between session validation and INSERT', async () => {
-		const f = await fixture(); const own = await login(f.email);
-		const db = interceptDatabase(sql => sql.includes('INSERT INTO oauth_authorization_code'), () => userService.resetPassword({ env }, { password: 'issue race replacement password' }, f.userId));
-		const callback = await issue(own, { ...runtime, db });
-		expect(callback.searchParams.get('code')).toBeNull(); expect(callback.searchParams.get('error')).toBe('login_required');
-		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM oauth_authorization_code WHERE user_id = ?').bind(f.userId).first()).total).toBe(0);
-	});
-
-	it('rejects reset between grant validation and atomic consumption', async () => {
-		const f = await fixture(); const own = await login(f.email); const code = (await issue(own)).searchParams.get('code');
-		const db = interceptDatabase(sql => sql.includes('UPDATE oauth_authorization_code SET used_at'), () => userService.resetPassword({ env }, { password: 'consume race replacement password' }, f.userId));
-		const response = await redeem(code, { ...runtime, db }); expect(response.status).toBe(400); expect((await response.json()).error).toBe('invalid_grant');
-	});
-
-	it('never gives a consumed grant the new password fingerprint when reset races token creation', async () => {
-		const f = await fixture(); const own = await login(f.email); const code = (await issue(own)).searchParams.get('code');
-		const db = interceptDatabase(sql => sql.includes('UPDATE oauth_authorization_code SET used_at'), () => userService.resetPassword({ env }, { password: 'post consume replacement password' }, f.userId), true);
-		const response = await redeem(code, { ...runtime, db }); expect(response.status).toBe(200);
-		const token = (await response.json()).access_token;
-		expect((await request('/oauth/userinfo', { headers: { Authorization: `Bearer ${token}` } })).status).toBe(401);
-	});
-
-	it('invalidates unused grants atomically during legacy password hash upgrade, and preserves them if CAS loses', async () => {
-		const f = await fixture({ legacy: true });
-		const response = await serviceRequest(c => loginService.createLoginSession(c, { ...f, password: f.material.hash, isDel: 0, status: 0, sessionEpoch: 0 }));
-		const legacy = { oauthCookie: `__Host-mail_oauth_session=${response.headers.get('set-cookie').match(/__Host-mail_session=([^;,]+)/)[1]}` };
-		const code = (await issue(legacy)).searchParams.get('code');
-		expect(await userService.upgradePasswordHash({ env }, f.userId, PASSWORD, 'wrong-old-hash', f.material.salt)).toBeNull();
-		expect(await env.db.prepare('SELECT code_hash FROM oauth_authorization_code WHERE code_hash = ?').bind(await cryptoUtils.hashSecret(code)).first()).not.toBeNull();
-		expect(await userService.upgradePasswordHash({ env }, f.userId, PASSWORD, f.material.hash, f.material.salt)).toBeTruthy();
-		expect((await redeem(code)).status).toBe(400);
-	});
-
-	it('does not revoke codes just because the Provider is disabled', async () => {
-		const f = await fixture(); const own = await login(f.email); const code = (await issue(own)).searchParams.get('code');
-		await env.db.prepare('UPDATE setting SET oauth_provider_enabled = 0').run();
-		try { expect((await redeem(code)).status).toBe(200); }
-		finally { await env.db.prepare('UPDATE setting SET oauth_provider_enabled = 1').run(); }
-	});
-
-	it('rolls back password and code state together when grant invalidation fails', async () => {
-		const f = await fixture(); const own = await login(f.email); const code = (await issue(own)).searchParams.get('code');
-		const before = await userService.selectByIdIncludeDel({ env }, f.userId);
-		const failing = { ...env, db: {
-			prepare: (...args) => env.db.prepare(...args),
-			batch: statements => env.db.batch([statements[0], env.db.prepare('DELETE FROM injected_nonexistent_grant_table')]),
-		} };
-		await expect(userService.resetPassword({ env: failing }, { password: 'failed atomic replacement password' }, f.userId)).rejects.toThrow();
-		expect((await userService.selectByIdIncludeDel({ env }, f.userId)).password).toBe(before.password);
-		expect(await resolved(own)).not.toBeNull(); expect((await redeem(code)).status).toBe(200);
-	});
-
-	it('rechecks grant expiry at the atomic consumption boundary', async () => {
-		const f = await fixture(); const own = await login(f.email); const code = (await issue(own)).searchParams.get('code');
-		const codeHash = await cryptoUtils.hashSecret(code);
-		const expiryDb = interceptDatabase(sql => sql.includes('UPDATE oauth_authorization_code SET used_at'),
-			() => env.db.prepare('UPDATE oauth_authorization_code SET expires_at = 0 WHERE code_hash = ?').bind(codeHash).run());
-		expect((await redeem(code, { ...runtime, db: expiryDb })).status).toBe(400);
 	});
 });

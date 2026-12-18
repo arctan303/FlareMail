@@ -7,7 +7,6 @@
         </div>
         <div>
           <h3 class="card-title arc-serif-title">{{ $t('themeSettings') }}</h3>
-          <p class="card-desc">{{ $t('themeSettingsDesc') }}</p>
         </div>
       </div>
     </div>
@@ -17,7 +16,6 @@
       <div class="setting-row">
         <div class="row-meta">
           <span class="row-label">{{ $t('themeMode') }}</span>
-          <span class="row-hint">{{ $t('themeModeHint') }}</span>
         </div>
         <div class="row-action">
           <div class="mode-selector" role="radiogroup" :aria-label="$t('themeMode')">
@@ -45,7 +43,6 @@
       <div class="setting-row">
         <div class="row-meta">
           <span class="row-label">{{ $t('themeAccent') }}</span>
-          <span class="row-hint">{{ $t('themeAccentHint') }}</span>
         </div>
         <div class="row-action">
           <div class="swatches-grid" role="radiogroup" :aria-label="$t('themeAccent')">

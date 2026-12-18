@@ -191,7 +191,7 @@ const oauthService = {
 		return new URL(c.req.url).origin + path;
 	},
 
-	async issueState(c, redirectPath, userId = null, sessionHash = null, returnTo = '') {
+	async issueState(c, redirectPath, userId = null, sessionHash = null) {
 		const stateBytes = new Uint8Array(32);
 		crypto.getRandomValues(stateBytes);
 		const state = cryptoUtils.toBase64Url(stateBytes);
@@ -227,9 +227,6 @@ const oauthService = {
 		}
 		if (sessionHash) {
 			record.sessionHash = sessionHash;
-		}
-		if (returnTo) {
-			record.returnTo = returnTo;
 		}
 
 		await c.env.kv.put(KvConst.OAUTH_STATE + state, JSON.stringify(record), {
@@ -287,20 +284,7 @@ const oauthService = {
 			sessionHash: record.sessionHash || null,
 			bindingEpoch: sessionEpoch(record.bindingEpoch),
 			bindingSub: record.bindingSub,
-			returnTo: record.returnTo || '',
 		};
-	},
-
-	safeAuthorizationReturn(c, value) {
-		if (!value) return '';
-		try {
-			const origin = new URL(c.req.url).origin;
-			const target = new URL(value, origin);
-			if (target.origin !== origin || target.pathname !== '/oauth/authorize') return '';
-			return `${target.pathname}${target.search}`;
-		} catch {
-			return '';
-		}
 	},
 
 	async loginByGoogleSub(c, sub) {

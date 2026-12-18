@@ -8,13 +8,16 @@ import { isDel, userConst } from '../const/entity-const';
 import { selectSecurityUser, sessionEpoch, sessionEpochColumns } from '../security/session-epoch';
 import sessionService from './session-service';
 
-export const CLI_TOKEN_SCOPES = ['mail:read', 'mail:send', 'mail:modify', 'webhook:manage'];
+export const CLI_TOKEN_SCOPES = ['mail:read', 'mail:send', 'mail:modify'];
 export const CLI_TOKEN_DEFAULT_SCOPES = ['mail:read'];
 export const MAX_CLI_TOKENS = 10;
 export const CLI_TOKEN_LAST_USED_THROTTLE_MS = 60 * 60 * 1000;
 const MAX_TOKEN_TTL_MS = 10 * 365 * 24 * 60 * 60 * 1000;
 const MAX_NAME_LENGTH = 64;
 
+// Historical tokens may still carry removed scopes (for example
+// webhook:manage). Parsing tolerates them without invalidating the token or
+// dropping the scopes that are still supported.
 function parseScopes(value) {
 	if (Array.isArray(value)) return CLI_TOKEN_SCOPES.filter(scope => value.includes(scope));
 	try {

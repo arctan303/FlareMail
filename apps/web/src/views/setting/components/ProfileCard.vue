@@ -7,7 +7,6 @@
         </div>
         <div>
           <h3 class="card-title arc-serif-title">{{ $t('profile') }}</h3>
-          <p class="card-desc">{{ $t('profileCardDesc') }}</p>
         </div>
       </div>
     </div>
@@ -22,7 +21,7 @@
         <div class="row-action">
           <template v-if="setNameShow">
             <div class="inline-form">
-              <el-input v-model="accountName" size="default" class="profile-name-input" :placeholder="$t('profileNamePlaceholder')" @keyup.enter="setName" />
+              <el-input v-model="accountName" size="default" class="profile-name-input" name="account-display-name" autocomplete="off" :placeholder="$t('profileNamePlaceholder')" @keyup.enter="setName" />
               <el-button type="primary" size="default" class="arc-btn" @click="setName">{{ $t('save') }}</el-button>
               <el-button size="default" text @click="setNameShow = false">{{ $t('cancel') }}</el-button>
             </div>
@@ -40,7 +39,6 @@
       <div class="setting-row">
         <div class="row-meta">
           <span class="row-label">{{ $t('emailAccount') }}</span>
-          <span class="row-hint">{{ $t('profileEmailHint') }}</span>
         </div>
         <div class="row-action">
           <span class="user-val">{{ userStore.user.email }}</span>
@@ -51,7 +49,6 @@
       <div class="setting-row">
         <div class="row-meta">
           <span class="row-label">{{ $t('password') }}</span>
-          <span class="row-hint">{{ $t('profilePasswordHint') }}</span>
         </div>
         <div class="row-action">
           <el-button

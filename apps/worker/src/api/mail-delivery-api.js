@@ -5,7 +5,7 @@ import { isAdmin } from '../security/admin-identity';
 import userContext from '../security/user-context';
 import recentAuthService from '../service/recent-auth-service';
 import securityService from '../service/security-service';
-import { requireSameOrigin, requireSameOriginRead } from '../service/oauth-provider-config-service';
+import { requireSameOrigin, requireSameOriginRead } from '../utils/request-guard';
 import { readLimitedJson, readLimitedBytes } from '../utils/req-utils';
 import delivery from '../service/mail-delivery-service';
 function administrator(c) {if(!isAdmin(c.get('user'))) throw new BizError('Administrator access required.',403);c.header('Cache-Control','no-store');}

@@ -133,11 +133,10 @@ describe.sequential('named CLI tokens with scopes', () => {
 		expect((await env.db.prepare('SELECT COUNT(*) AS n FROM cli_token WHERE user_id = ?').bind(secondUserId).first()).n).toBe(1);
 	});
 
-	it('enforces mail:read, mail:send, mail:modify and webhook:manage per route', async () => {
+	it('enforces mail:read, mail:send and mail:modify per route', async () => {
 		const readToken = (await createToken('Read', ['mail:read'])).body.data.token;
 		const sendToken = (await createToken('Send', ['mail:send'])).body.data.token;
 		const modifyToken = (await createToken('Modify', ['mail:modify'])).body.data.token;
-		const webhookToken = (await createToken('Webhook', ['webhook:manage'])).body.data.token;
 
 		// mail:read
 		expect((await api('/cli/accounts', { token: readToken })).status).toBe(200);
@@ -150,9 +149,6 @@ describe.sequential('named CLI tokens with scopes', () => {
 		expect((await api(`/cli/emails/${emailId}/reply`, { method: 'POST', token: readToken, body: {} })).status).toBe(403);
 		expect((await api(`/cli/emails/${emailId}/read`, { method: 'PUT', token: readToken })).status).toBe(403);
 		expect((await api(`/cli/emails/${emailId}`, { method: 'DELETE', token: readToken })).status).toBe(403);
-		const webhookDenied = await json(`/cli/webhooks/${ownerAccountId}`, { token: readToken });
-		expect(webhookDenied.status).toBe(403);
-		expect(webhookDenied.body.message).toContain('webhook:manage');
 
 		// mail:send (reaches body validation instead of the scope guard)
 		expect((await api('/cli/emails/send', { method: 'POST', token: sendToken, body: { to: 'x@outside.test', subject: 's' } })).status).toBe(400);
@@ -173,12 +169,9 @@ describe.sequential('named CLI tokens with scopes', () => {
 		expect((await env.db.prepare('SELECT is_del FROM email WHERE email_id = ?').bind(emailId).first()).is_del).toBe(1);
 		expect((await api('/cli/emails', { token: modifyToken })).status).toBe(403);
 
-		// webhook:manage
-		expect((await api(`/cli/webhooks/${ownerAccountId}`, { token: webhookToken })).status).toBe(200);
-		expect((await api('/cli/accounts', { token: webhookToken })).status).toBe(403);
-
 		// Unknown CLI routes fail closed for every token.
-		expect((await api('/cli/not-a-route', { token: webhookToken })).status).toBe(403);
+		expect((await api('/cli/not-a-route', { token: readToken })).status).toBe(403);
+		expect((await api('/cli/not-a-route', { token: modifyToken })).status).toBe(403);
 	});
 
 	it('validates token input and enforces the per-user limit atomically', async () => {
@@ -186,6 +179,8 @@ describe.sequential('named CLI tokens with scopes', () => {
 		expect((await createToken('x'.repeat(65), ['mail:read'])).status).toBe(400);
 		expect((await createToken('Bad scopes', [])).status).toBe(400);
 		expect((await createToken('Bad scopes', ['admin:*'])).status).toBe(400);
+		expect((await createToken('Retired scope', ['webhook:manage'])).status).toBe(400);
+		expect((await createToken('Mixed retired scope', ['mail:read', 'webhook:manage'])).status).toBe(400);
 		expect((await createToken('Past', ['mail:read'], new Date(Date.now() - 1000).toISOString())).status).toBe(400);
 		expect((await createToken('Bad expiry', ['mail:read'], 'not-a-date')).status).toBe(400);
 		expect((await createToken('Default scopes', undefined)).body.data.item.scopes).toEqual(['mail:read']);
@@ -235,6 +230,20 @@ describe.sequential('named CLI tokens with scopes', () => {
 		expect((await api('/cli/accounts', { token })).status).toBe(200);
 		const listed = (await json('/my/cliTokens', { cookie: ownerCookie })).body.data.tokens.find(item => item.id === id);
 		expect(listed.expiresAt).toBeGreaterThan(Date.now());
+	});
+
+	it('keeps legacy tokens carrying the retired webhook:manage scope usable for remaining scopes', async () => {
+		const legacy = 'cl_legacy_webhook_scope_fixture_0123456789';
+		await env.db.prepare(`INSERT INTO cli_token(token_id, user_id, name, token_hash, scopes, created_at, last_used_at, expires_at)
+			VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)`)
+			.bind('ct_legacy_webhook', ownerId, 'Legacy webhook', 'sha256$' + await cryptoUtils.hashSecret(legacy),
+				JSON.stringify(['mail:read', 'mail:send', 'mail:modify', 'webhook:manage']), Date.now()).run();
+		expect((await api('/cli/emails', { token: legacy })).status).toBe(200);
+		expect((await api('/cli/emails/send', { method: 'POST', token: legacy, body: {} })).status).toBe(400);
+		expect((await api(`/cli/emails/${emailId}`, { method: 'DELETE', token: legacy })).status).toBe(200);
+		expect((await api('/cli/not-a-route', { token: legacy })).status).toBe(403);
+		const listed = (await json('/my/cliTokens', { cookie: ownerCookie })).body.data.tokens;
+		expect(listed.find(item => item.id === 'ct_legacy_webhook').scopes).toEqual(['mail:read', 'mail:send', 'mail:modify']);
 	});
 
 	it('revokes all tokens on password reset, ban, soft delete and physical delete', async () => {

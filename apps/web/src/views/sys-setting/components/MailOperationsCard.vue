@@ -6,7 +6,6 @@
           <div class="header-icon"><Icon icon="solar:global-linear" width="20" height="20" aria-hidden="true" /></div>
           <div>
             <h3 id="mail-dns-title" class="card-title">{{ t('capabilities.dnsTitle') }}</h3>
-            <p class="card-desc">{{ t('capabilities.dnsDesc') }}</p>
           </div>
         </div>
       </div>
@@ -65,7 +64,6 @@
           <div class="header-icon"><Icon icon="solar:letter-linear" width="20" height="20" aria-hidden="true" /></div>
           <div>
             <h3 id="mail-test-title" class="card-title">{{ t('capabilities.flowTitle') }}</h3>
-            <p class="card-desc">{{ t('capabilities.flowDesc') }}</p>
           </div>
         </div>
       </div>
@@ -88,7 +86,6 @@
           <div class="field-item">
             <label for="mail-test-recipient" class="field-label">{{ t('capabilities.testTo') }}</label>
             <el-input id="mail-test-recipient" v-model="to" type="email" :disabled="busy" class="input-standard" />
-            <p class="field-hint">{{ t('capabilities.sendHint') }}</p>
           </div>
           <div class="operation-actions">
             <el-button :disabled="busy || !accountId || !to" class="operation-button" @click="sendTest">
@@ -99,7 +96,6 @@
         </div>
         <div class="form-subsection">
           <h4 class="form-subsection-title">{{ t('capabilities.receiveSection') }}</h4>
-          <p class="field-hint">{{ t('capabilities.receiveTestDesc') }}</p>
           <div class="operation-actions">
             <el-button :disabled="busy || !accountId" class="operation-button" @click="run(async () => { probe = await startReceiveTest(accountId); receiveResult = null }, 'test')">
               <Icon icon="solar:inbox-in-linear" width="16" height="16" aria-hidden="true" />
@@ -129,7 +125,6 @@
           <div class="header-icon"><Icon icon="solar:history-linear" width="20" height="20" aria-hidden="true" /></div>
           <div>
             <h3 id="mail-delivery-title" class="card-title">{{ t('capabilities.deliveryTitle') }}</h3>
-            <p class="card-desc">{{ t('capabilities.deliveryDesc') }}</p>
           </div>
         </div>
         <el-button text :disabled="busy" class="operation-button" @click="load">
@@ -154,7 +149,6 @@
               <span class="status-pill" :class="config.secretConfigured ? 'ready' : 'missing'">{{ t(config.secretConfigured ? 'capabilities.configured' : 'capabilities.notConfigured') }}</span>
             </div>
             <el-input id="mail-delivery-secret" v-model="secret" type="password" show-password :disabled="busy" :placeholder="t('capabilities.keepSecret')" class="input-standard" />
-            <p class="field-hint">{{ t('capabilities.secretHint') }}</p>
           </div>
         </template>
         <p v-if="feedbackSection === 'delivery' && error" class="feedback" role="alert">{{ error }}</p>

@@ -4,7 +4,6 @@ import { attConst, emailConst, isDel, settingConst } from '../const/entity-const
 import { and, desc, eq, gt, inArray, lt, count, asc, ne, or, like, sql } from 'drizzle-orm';
 import { star } from '../entity/star';
 import settingService from './setting-service';
-import webhookService from './webhook-service';
 import accountService from './account-service';
 import BizError from '../error/biz-error';
 import emailUtils from '../utils/email-utils';
@@ -784,7 +783,7 @@ const emailService = {
 	},
 
 	async completeReceive(c, status, emailId) {
-		await webhookService.completeReceive(c, status, emailId);
+		await c.env.db.prepare('UPDATE email SET status=?, is_del=0 WHERE email_id=?').bind(status, emailId).run();
 		return orm(c).select().from(email).where(eq(email.emailId, emailId)).get();
 	},
 
