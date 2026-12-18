@@ -10,6 +10,7 @@ import managedDomainService from './managed-domain-service';
 import runtimeConfigService from './runtime-config-service';
 
 const REMOVED_LINK_FIELDS = ['projectLink', 'siteLinks', 'links'];
+const REMOVED_OAUTH_PROVIDER_FIELDS = ['oauthProviderEnabled', 'oauthProviderRevision', 'oauthProviderClients'];
 
 const LEGACY_WRITABLE_FIELDS = new Set([
 	'receive', 'send', 'loginDomain', 'blackFrom', 'blackSubject', 'blackContent',
@@ -21,6 +22,7 @@ function hydrateSettingRow(settingRow) {
 	settingRow.resendTokens = JSON.parse(settingRow.resendTokens);
 	delete settingRow.secretKey;
 	for (const field of REMOVED_LINK_FIELDS) delete settingRow[field];
+	for (const field of REMOVED_OAUTH_PROVIDER_FIELDS) delete settingRow[field];
 	Object.assign(settingRow, brandService.adminFields(settingRow));
 	return settingRow;
 }
@@ -63,7 +65,11 @@ const settingService = {
 		const domainState = await managedDomainService.get(c);
 		let settingData = await c.env.kv.get(KvConst.SETTING, { type: 'json' });
 		if (settingData?.__domainRevision !== domainState.revision) settingData = null;
-		if (settingData) settingData = { ...settingData };
+		if (settingData) {
+			settingData = { ...settingData };
+			for (const field of REMOVED_LINK_FIELDS) delete settingData[field];
+			for (const field of REMOVED_OAUTH_PROVIDER_FIELDS) delete settingData[field];
+		}
 
 		if (!settingData) {
 			const settingRow = await orm(c).select().from(setting).get();
@@ -89,8 +95,9 @@ const settingService = {
 	async get(c, showSiteKey = false) {
 
 		const settingRow = { ...await this.query(c) };
-		// Old KV cache entries can outlive the removed link features.
+		// Old KV cache entries can outlive the removed link and OAuth provider features.
 		for (const field of REMOVED_LINK_FIELDS) delete settingRow[field];
+		for (const field of REMOVED_OAUTH_PROVIDER_FIELDS) delete settingRow[field];
 		const currentBrand = await brandService.raw(c);
 		const runtime = await runtimeConfigService.private(c);
 		settingRow.title = currentBrand.title;
@@ -121,6 +128,9 @@ const settingService = {
 	async set(c, params) {
 		if (REMOVED_LINK_FIELDS.some(field => Object.hasOwn(params || {}, field))) {
 			throw new BizError('Project links and custom public links are no longer supported.');
+		}
+		if (REMOVED_OAUTH_PROVIDER_FIELDS.some(field => Object.hasOwn(params || {}, field))) {
+			throw new BizError('OAuth provider settings are no longer supported.');
 		}
 		if (Object.hasOwn(params || {}, 'siteKey') || Object.hasOwn(params || {}, 'secretKey')) {
 			throw new BizError('Turnstile configuration must be saved through runtime settings.');

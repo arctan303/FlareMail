@@ -52,6 +52,8 @@ const en = {
 	botVerifyFail: 'Human verification failed, please try again',
 	turnstileTriggerHint: 'Incorrect email or password. Complete the human verification and try again',
 	rateLimitExceeded: 'Too many requests, please try again later',
+	rateLimitUnavailable: 'Rate limiting is unavailable. Try again later.',
+	emailNotFound: 'Email not found.',
 	turnstileIncomplete: 'Human verification configuration is incomplete',
 	turnstileNotConfigured: 'Human verification is not configured',
 	authExpired: 'Your session has expired, please sign in again',

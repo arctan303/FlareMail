@@ -5,22 +5,19 @@
         <div class="header-icon">
           <Icon icon="solar:key-linear" width="20" height="20" />
         </div>
-        <div>
-          <h3 class="card-title arc-serif-title">{{ $t('sysGoogleTitle') }}</h3>
-          <p class="card-desc">{{ $t('sysGoogleDesc') }}</p>
-        </div>
+        <h3 class="card-title arc-serif-title">{{ $t('sysGoogleTitle') }}</h3>
       </div>
+      <el-switch
+        :model-value="Number(form.googleOauthEnabled) === 1 ? 1 : 0"
+        :active-value="1"
+        :inactive-value="0"
+        :aria-label="$t('sysGoogleTitle')"
+        :disabled="saving"
+        @update:model-value="val => form.googleOauthEnabled = val"
+      />
     </div>
 
     <div class="card-body">
-      <div class="switch-item">
-        <div class="switch-meta">
-          <span class="switch-title">{{ $t('sysGoogleSwitch') }}</span>
-          <span class="switch-desc">{{ $t('sysGoogleSwitchDesc') }}</span>
-        </div>
-        <el-switch :model-value="Number(form.googleOauthEnabled) === 1 ? 1 : 0" :active-value="1" :inactive-value="0" @update:model-value="val => form.googleOauthEnabled = val" />
-      </div>
-
       <div class="field-hint" role="status">
         <Icon :icon="hasGoogleSecret ? 'solar:check-circle-linear' : 'solar:danger-triangle-linear'" width="16" height="16" />
         <span>{{ hasGoogleSecret ? $t('sysGoogleSecretReady') : $t('sysGoogleSecretMissing') }}</span>
@@ -30,6 +27,8 @@
           <label class="field-label">{{ $t('sysGoogleClientId') }}</label>
           <el-input
             v-model="form.googleClientId"
+            name="google-oauth-client-id"
+            autocomplete="off"
             :placeholder="$t('sysGoogleClientIdPlaceholder')"
             class="field-input input-standard"
           />
@@ -40,6 +39,8 @@
           <el-input
             v-model="modelGoogleClientSecret"
             type="password"
+            name="google-oauth-client-secret"
+            autocomplete="new-password"
             show-password
             :placeholder="form.googleClientSecret ? $t('sysKeepExistingSecret') : 'GOCSPX-...'"
             class="field-input input-standard"
@@ -79,7 +80,8 @@ import { ElMessage } from 'element-plus'
 
 const props = defineProps({
   form: { type: Object, required: true },
-  googleClientSecret: { type: String, default: '' }
+  googleClientSecret: { type: String, default: '' },
+  saving: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['update:googleClientSecret'])

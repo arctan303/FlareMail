@@ -258,7 +258,7 @@ describe.sequential('To/Cc/Bcc validation, delivery and privacy', () => {
     }
     const copy = rows.find(row => row.to_email === addresses[1]);
     const detail = await api(`/cli/emails/${copy.email_id}`, undefined, recipientToken);
-    expect((await detail.json()).data.bcc).toBe('[]');
+    expect((await detail.json()).data.bcc).toEqual([]);
     const senderDetail = await api(`/cli/emails/${sent.emailId}`, undefined, token);
     expect((await senderDetail.json()).data.bcc).toContain(addresses[3]);
     const replay = await api('/email/send', p); expect((await replay.json()).data[0].idempotentReplay).toBe(true);
@@ -268,7 +268,7 @@ describe.sequential('To/Cc/Bcc validation, delivery and privacy', () => {
   it('strips historical or inbound Bcc before non-sender reads and persistence', async () => {
     const row = await env.db.prepare("INSERT INTO email(user_id,account_id,type,status,subject,bcc) VALUES (?,?,0,0,'historical bcc',?) RETURNING email_id AS id")
       .bind(boxes[1].userId, boxes[1].accountId, JSON.stringify([{ address: 'legacy-secret@example.net' }])).first();
-    expect((await (await api(`/cli/emails/${row.id}`, undefined, recipientToken)).json()).data.bcc).toBe('[]');
+    expect((await (await api(`/cli/emails/${row.id}`, undefined, recipientToken)).json()).data.bcc).toEqual([]);
     const received = await emailService.receive(context(boxes[1].userId), {
       userId: boxes[1].userId, accountId: boxes[1].accountId, toEmail: addresses[1], sendEmail: 'sender@outside.test',
       recipient: JSON.stringify([{ address: addresses[1] }]),

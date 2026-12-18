@@ -1,8 +1,9 @@
 import BizError from '../error/biz-error';
-import cryptoUtils from '../utils/crypto-utils';
 
 const MAX_ORIGINS = 32;
 const MAX_SECRET_LENGTH = 512;
+const DEFAULT_TURNSTILE_FAILURE_THRESHOLD = 3;
+const MAX_TURNSTILE_FAILURE_THRESHOLD = 20;
 
 function validOrigin(value, { issuer = false } = {}) {
 	if (typeof value !== 'string' || !value || value.length > 255 || value.includes('*')) {
@@ -33,6 +34,8 @@ export function normalizeAllowedOrigins(value) {
 	return result.sort();
 }
 
+// Retained for historical migration 322 validation; live settings no longer
+// accept OAuth provider credentials.
 export function normalizeIssuer(value) {
 	if (value === '') return '';
 	return validOrigin(value, { issuer: true });
@@ -54,6 +57,8 @@ export function normalizeTurnstileSiteKey(value) {
 	return value;
 }
 
+// Historical migration 322 reads the legacy row shape, including the dormant
+// OAuth provider columns. Keep this exported shape unchanged for migrations.
 export function normalizeStoredRuntimeRow(row) {
 	if (!row || !Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < 0) {
 		throw new BizError('Runtime configuration is invalid.', 500);
@@ -83,43 +88,117 @@ export function normalizeStoredRuntimeRow(row) {
 	};
 }
 
+function normalizeLiveRuntimeRow(row) {
+	if (!row || !Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < 0) {
+		throw new BizError('Runtime configuration is invalid.', 500);
+	}
+	let allowedOrigins;
+	let turnstileSiteKey;
+	let turnstileSecret;
+	let turnstileEnabled;
+	let turnstileFailureThreshold;
+	try {
+		allowedOrigins = normalizeAllowedOrigins(JSON.parse(row.allowedOrigins));
+		turnstileSiteKey = normalizeTurnstileSiteKey(row.turnstileSiteKey || '');
+		turnstileSecret = normalizeRuntimeSecret(row.turnstileSecret || '', 'Turnstile');
+		turnstileEnabled = Number(row.turnstileEnabled);
+		turnstileFailureThreshold = Number(row.turnstileFailureThreshold);
+	} catch {
+		throw new BizError('Runtime configuration is invalid.', 500);
+	}
+	if (!!turnstileSiteKey !== !!turnstileSecret
+		|| ![0, 1].includes(turnstileEnabled)
+		|| !Number.isInteger(turnstileFailureThreshold)
+		|| turnstileFailureThreshold < 1
+		|| turnstileFailureThreshold > MAX_TURNSTILE_FAILURE_THRESHOLD
+		|| (turnstileEnabled === 1 && !turnstileSiteKey)) {
+		throw new BizError('Runtime configuration is invalid.', 500);
+	}
+	return {
+		revision: Number(row.revision),
+		allowedOrigins,
+		turnstile: {
+			enabled: turnstileEnabled === 1,
+			siteKey: turnstileSiteKey,
+			secret: turnstileSecret,
+			failureThreshold: turnstileFailureThreshold,
+		},
+	};
+}
+
 async function read(c) {
 	let row;
 	try {
 		row = await c.env.db.prepare(`
 			SELECT revision, allowed_origins AS allowedOrigins,
 				turnstile_site_key AS turnstileSiteKey, turnstile_secret AS turnstileSecret,
-				oauth_issuer AS oauthIssuer, oauth_secret AS oauthSecret
+				turnstile_enabled AS turnstileEnabled,
+				turnstile_failure_threshold AS turnstileFailureThreshold
 			FROM runtime_config WHERE id = 1
 		`).first();
 	} catch (error) {
-		if (/no such table/i.test(String(error?.message || ''))) {
+		const message = String(error?.message || '');
+		if (/no such table/i.test(message)) {
 			throw new BizError('Runtime configuration is unavailable.', 503);
 		}
-		throw error;
+		if (!/no such column/i.test(message)) throw error;
+		// A database that has not applied patch 332 yet must still be able to log in
+		// with the previous behavior: configured keys were always active at 3 failures.
+		try {
+			row = await c.env.db.prepare(`
+				SELECT revision, allowed_origins AS allowedOrigins,
+					turnstile_site_key AS turnstileSiteKey, turnstile_secret AS turnstileSecret
+				FROM runtime_config WHERE id = 1
+			`).first();
+		} catch (legacyError) {
+			if (/no such table/i.test(String(legacyError?.message || ''))) {
+				throw new BizError('Runtime configuration is unavailable.', 503);
+			}
+			throw legacyError;
+		}
+		if (!row) throw new BizError('Runtime configuration is unavailable.', 503);
+		const legacyConfigured = Boolean(row.turnstileSiteKey && row.turnstileSecret);
+		row = {
+			...row,
+			turnstileEnabled: legacyConfigured ? 1 : 0,
+			turnstileFailureThreshold: DEFAULT_TURNSTILE_FAILURE_THRESHOLD,
+		};
 	}
 	if (!row) throw new BizError('Runtime configuration is unavailable.', 503);
-	return normalizeStoredRuntimeRow(row);
+	return normalizeLiveRuntimeRow(row);
 }
 
 function publicValue(row) {
 	return {
 		revision: row.revision,
 		allowedOrigins: row.allowedOrigins,
-		turnstile: { siteKey: row.turnstile.siteKey, secretConfigured: !!row.turnstile.secret },
-		oauth: { issuer: row.oauth.issuer, secretConfigured: !!row.oauth.secret },
+		turnstile: {
+			enabled: row.turnstile.enabled,
+			siteKey: row.turnstile.siteKey,
+			secretConfigured: !!row.turnstile.secret,
+			failureThreshold: row.turnstile.failureThreshold,
+		},
 	};
 }
 
-function requireSection(section, name, primaryKey) {
+function requireTurnstileSection(section) {
 	if (!section || typeof section !== 'object' || Array.isArray(section)) {
-		throw new BizError(`Invalid ${name} configuration.`);
+		throw new BizError('Invalid Turnstile configuration.');
 	}
-	const allowed = new Set([primaryKey, 'secretAction', 'secret']);
+	const allowed = new Set(['siteKey', 'secretAction', 'secret', 'enabled', 'failureThreshold']);
 	if (Object.keys(section).some(key => !allowed.has(key))
-		|| !Object.hasOwn(section, primaryKey)
+		|| !Object.hasOwn(section, 'siteKey')
 		|| !['keep', 'replace', 'clear'].includes(section.secretAction)) {
-		throw new BizError(`Invalid ${name} configuration.`);
+		throw new BizError('Invalid Turnstile configuration.');
+	}
+	if (Object.hasOwn(section, 'enabled') && typeof section.enabled !== 'boolean') {
+		throw new BizError('Invalid Turnstile configuration.');
+	}
+	if (Object.hasOwn(section, 'failureThreshold')
+		&& (!Number.isInteger(section.failureThreshold)
+			|| section.failureThreshold < 1
+			|| section.failureThreshold > MAX_TURNSTILE_FAILURE_THRESHOLD)) {
+		throw new BizError('Invalid Turnstile failure threshold.');
 	}
 }
 
@@ -152,7 +231,7 @@ const runtimeConfigService = {
 			throw new BizError('Invalid runtime configuration request.');
 		}
 		const keys = Object.keys(body);
-		if (keys.some(key => !['revision', 'allowedOrigins', 'turnstile', 'oauth'].includes(key))
+		if (keys.some(key => !['revision', 'allowedOrigins', 'turnstile'].includes(key))
 			|| keys.length < 2) {
 			throw new BizError('Invalid runtime configuration request.');
 		}
@@ -165,59 +244,46 @@ const runtimeConfigService = {
 			next.allowedOrigins = normalizeAllowedOrigins(body.allowedOrigins);
 		}
 		if (Object.hasOwn(body, 'turnstile')) {
-			requireSection(body.turnstile, 'Turnstile', 'siteKey');
+			requireTurnstileSection(body.turnstile);
 			next.turnstile.siteKey = normalizeTurnstileSiteKey(body.turnstile.siteKey);
 			next.turnstile.secret = applySecret(body.turnstile, current.turnstile.secret, 'Turnstile');
+			if (Object.hasOwn(body.turnstile, 'enabled')) next.turnstile.enabled = body.turnstile.enabled;
+			if (Object.hasOwn(body.turnstile, 'failureThreshold')) {
+				next.turnstile.failureThreshold = body.turnstile.failureThreshold;
+			}
 			if (!!next.turnstile.siteKey !== !!next.turnstile.secret) {
 				throw new BizError('Turnstile site key and secret must be configured together.');
 			}
-		}
-		if (Object.hasOwn(body, 'oauth')) {
-			requireSection(body.oauth, 'OAuth', 'issuer');
-			next.oauth.issuer = normalizeIssuer(body.oauth.issuer);
-			next.oauth.secret = applySecret(body.oauth, current.oauth.secret, 'OAuth');
-			if (!!next.oauth.issuer !== !!next.oauth.secret) {
-				throw new BizError('OAuth issuer and secret must be configured together.');
-			}
-			if (!next.oauth.secret) {
-				const provider = await c.env.db.prepare('SELECT oauth_provider_enabled AS enabled FROM setting').first();
-				if (Number(provider?.enabled) === 1) {
-					throw new BizError('Disable OAuth authorization before clearing its runtime credentials.', 409);
-				}
+			if (next.turnstile.enabled && !next.turnstile.siteKey) {
+				throw new BizError('Turnstile site key and secret must be configured before enabling.');
 			}
 		}
-		const saved = await c.env.db.prepare(`
-			UPDATE runtime_config SET allowed_origins = ?,
-				turnstile_site_key = ?, turnstile_secret = ?, oauth_issuer = ?, oauth_secret = ?,
-				revision = revision + 1, update_time = CURRENT_TIMESTAMP
-			WHERE id = 1 AND revision = ?
-				AND (? <> '' OR NOT EXISTS (
-					SELECT 1 FROM setting WHERE oauth_provider_enabled = 1
-				))
-		`).bind(
-			JSON.stringify(next.allowedOrigins),
-			next.turnstile.siteKey,
-			next.turnstile.secret,
-			next.oauth.issuer,
-			next.oauth.secret,
-			body.revision,
-			next.oauth.secret,
-		).run();
+		let saved;
+		try {
+			saved = await c.env.db.prepare(`
+				UPDATE runtime_config SET allowed_origins = ?,
+					turnstile_site_key = ?, turnstile_secret = ?,
+					turnstile_enabled = ?, turnstile_failure_threshold = ?,
+					revision = revision + 1, update_time = CURRENT_TIMESTAMP
+				WHERE id = 1 AND revision = ?
+			`).bind(
+				JSON.stringify(next.allowedOrigins),
+				next.turnstile.siteKey,
+				next.turnstile.secret,
+				next.turnstile.enabled ? 1 : 0,
+				next.turnstile.failureThreshold,
+				body.revision,
+			).run();
+		} catch (error) {
+			if (/no such column/i.test(String(error?.message || ''))) {
+				throw new BizError('Runtime configuration requires a database upgrade.', 503);
+			}
+			throw error;
+		}
 		if (Number(saved.meta?.changes || 0) !== 1) {
 			throw new BizError('Runtime configuration changed; reload and try again.', 409);
 		}
 		return this.get(c);
-	},
-
-	async revealOauthSecret(c, password) {
-		if (typeof password !== 'string' || !password || password.length > 256) {
-			throw new BizError('Invalid administrator password.', 403);
-		}
-		const user = c.get('user');
-		if (!user || !await cryptoUtils.verifyPassword(password, user.salt, user.password)) {
-			throw new BizError('Invalid administrator password.', 403);
-		}
-		return { secret: (await read(c)).oauth.secret };
 	},
 };
 

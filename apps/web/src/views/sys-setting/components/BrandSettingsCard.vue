@@ -5,7 +5,6 @@
         <div class="header-icon"><Icon icon="solar:settings-minimalistic-linear" width="20" height="20" /></div>
         <div>
           <h3 class="card-title arc-serif-title">{{ $t('sysBrandTitle') }}</h3>
-          <p class="card-desc">{{ $t('sysBrandDesc') }}</p>
         </div>
       </div>
     </div>
@@ -14,11 +13,11 @@
       <div class="brand-base-stack">
         <div class="field-item">
           <label class="field-label">{{ $t('sysBrandSiteName') }}</label>
-          <el-input v-model="form.title" maxlength="80" show-word-limit placeholder="FlareMail" />
+          <el-input v-model="form.title" name="site-title" autocomplete="off" maxlength="80" show-word-limit placeholder="FlareMail" />
         </div>
         <div class="field-item">
           <label class="field-label">{{ $t('sysBrandSiteDesc') }}</label>
-          <el-input v-model="form.siteDescription" type="textarea" :rows="2" maxlength="240" show-word-limit placeholder="A private mailbox for your domain." />
+          <el-input v-model="form.siteDescription" name="site-description" autocomplete="off" type="textarea" :rows="2" maxlength="240" show-word-limit placeholder="A private mailbox for your domain." />
         </div>
       </div>
 
@@ -37,7 +36,7 @@
             <el-button size="small" link @click="clearLogo">{{ $t('restoreDefaults') }}</el-button>
           </div>
           <label class="field-label" for="brand-logo-url">{{ $t('sysBrandImageUrl') }}</label>
-          <el-input id="brand-logo-url" v-model="form.siteLogo" :placeholder="$t('sysBrandLogoUrlPlaceholder')" @blur="validateLogoUrl" />
+          <el-input id="brand-logo-url" v-model="form.siteLogo" name="site-logo-url" autocomplete="off" :placeholder="$t('sysBrandLogoUrlPlaceholder')" @blur="validateLogoUrl" />
           <p class="field-hint">{{ $t('sysBrandLogoHint') }}</p>
         </div>
 
@@ -48,11 +47,11 @@
           </div>
           <div class="asset-actions">
             <el-button size="small" :loading="faviconUploading" :disabled="saving || uploading" @click="faviconInput?.click()">{{ $t('sysBrandUploadIcon') }}</el-button>
-            <input ref="faviconInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="onFaviconFile" />
+            <input ref="faviconInput" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden @change="onFaviconFile" />
             <el-button size="small" link @click="clearFavicon">{{ $t('restoreDefaults') }}</el-button>
           </div>
           <label class="field-label" for="brand-icon-url">{{ $t('sysBrandImageUrl') }}</label>
-          <el-input id="brand-icon-url" v-model="form.siteFavicon" :placeholder="$t('sysBrandIconUrlPlaceholder')" @blur="validateFaviconField" />
+          <el-input id="brand-icon-url" v-model="form.siteFavicon" name="site-icon-url" autocomplete="off" :placeholder="$t('sysBrandIconUrlPlaceholder')" @blur="validateFaviconField" />
           <p class="field-hint">{{ $t('sysBrandIconHint') }}</p>
           <p v-if="faviconDimensions" class="field-hint success-hint">{{ $t('sysBrandFaviconVerified', { width: faviconDimensions.width, height: faviconDimensions.height }) }}</p>
         </div>
@@ -87,7 +86,6 @@
             <div v-for="group in copyGroups" :key="group.title" class="copy-group">
               <div class="copy-group-head">
                 <span class="copy-group-title">{{ group.title }}</span>
-                <span class="field-hint">{{ group.hint }}</span>
               </div>
               <div class="copy-grid">
                 <div
@@ -99,6 +97,8 @@
                   <label class="field-label">{{ copyFieldMap[key].label }}</label>
                   <el-input
                     v-model="form.loginCopy[key]"
+                    name="login-copy"
+                    autocomplete="off"
                     :type="copyFieldMap[key].multiline ? 'textarea' : 'text'"
                     :rows="copyFieldMap[key].multiline ? 2 : undefined"
                     :maxlength="copyFieldMap[key].max"
@@ -169,11 +169,11 @@ const copyFields = computed(() => [
 ])
 const copyFieldMap = computed(() => Object.fromEntries(copyFields.value.map(field => [field.key, field])))
 const copyGroups = computed(() => [
-  { title: t('sysCopyGroupBrandLine'), hint: t('sysCopyGroupBrandLineHint'), fields: ['subtitle'] },
-  { title: t('sysCopyGroupHero'), hint: t('sysCopyGroupHeroHint'), fields: ['slogan'] },
-  { title: t('sysCopyGroupQuote'), hint: t('sysCopyGroupQuoteHint'), fields: ['quoteLead', 'quoteBody'] },
-  { title: t('sysCopyGroupSignature'), hint: t('sysCopyGroupSignatureHint'), fields: ['sealText', 'footerText', 'stampText'] },
-  { title: t('sysCopyGroupCard'), hint: t('sysCopyGroupCardHint'), fields: ['cardTitle', 'cardSubtitle'] },
+  { title: t('sysCopyGroupBrandLine'), fields: ['subtitle'] },
+  { title: t('sysCopyGroupHero'), fields: ['slogan'] },
+  { title: t('sysCopyGroupQuote'), fields: ['quoteLead', 'quoteBody'] },
+  { title: t('sysCopyGroupSignature'), fields: ['sealText', 'footerText', 'stampText'] },
+  { title: t('sysCopyGroupCard'), fields: ['cardTitle', 'cardSubtitle'] },
 ])
 
 const router = useRouter()
@@ -209,8 +209,9 @@ function clearFavicon() {
   faviconFailed.value = false
 }
 
-function checkFile(file) {
-  if (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+function checkFile(file, { allowSvg = false } = {}) {
+  const isSvg = Boolean(file) && (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || ''))
+  if (!file || (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) && !(allowSvg && isSvg))) {
     throw new Error(t('sysErrImageType'))
   }
   if (file.size > 512 * 1024) throw new Error(t('sysErrImageTooLarge'))
@@ -282,7 +283,8 @@ async function onFaviconFile(event) {
   clearFeedback()
   faviconUploading.value = true
   try {
-    const image = await checkFile(file)
+    const image = await checkFile(file, { allowSvg: true })
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error(t('sysErrImageDecode'))
     if (Math.max(image.naturalWidth, image.naturalHeight) > 2048) throw new Error(t('sysErrImageTooWide'))
     const body = new FormData()
     body.append('type', 'favicon')

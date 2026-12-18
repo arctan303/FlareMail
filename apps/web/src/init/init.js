@@ -36,8 +36,6 @@ export async function init() {
     const shouldProbeSession = shouldProbeAuthenticatedSession({
         hasSessionHint: hasAuthenticatedSession(),
         oauthJustLoggedIn,
-        redirect: currentUrl.searchParams.get('redirect'),
-        origin: currentUrl.origin,
     });
 
     if (!hasAuthenticatedSession() || oauthJustLoggedIn) {

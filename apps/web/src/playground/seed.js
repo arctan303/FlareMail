@@ -70,8 +70,7 @@ export function createSeed(locale = 'zh') {
         accounts,emails,contacts,users,unmatched:[{...emails[4],emailId:8001,toEmail:'missing@example.com'},{...emails[5],emailId:8002,toEmail:'archived@example.org'}],domains:['example.com','example.org'],domainsRevision:0,
         settings:{title:'FlareMail',siteDescription:'A private mailbox for your domain.',siteLogo:'',siteFavicon:'',sitePwaIcons:{},loginCopy:{},domainList:['@example.com','@example.org'],receive:0,send:0,loginDomain:0,autoRefresh:0,r2Domain:'',background:'',blackFrom:'',blackSubject:'',blackContent:'',googleOauthEnabled:0,googleClientId:'',googleClientSecret:'',resendTokens:{},mailProvider:'resend',hasR2:true,hasCfEmail:true,storageType:'R2',mailProviderUpgradeRequired:false},
         confirmation:{enabled:false,windowMinutes:1440,revision:0},
-        runtime:{revision:0,allowedOrigins:[],turnstile:{siteKey:'',secretConfigured:false},oauth:{issuer:'https://mail.example.com',secretConfigured:true}},
-        provider:{enabled:false,revision:0,issuerReady:true,secretReady:true,clients:[{clientId:'personal-site',displayName:en?'Personal website':'个人网站',enabled:true,redirects:[{redirectUri:'https://site.example.com/auth/callback',silentFrameAncestor:''}]}]},
-        policy:'quarantine',nextId:2000,reauthUntil:0,oauthSecret:'sample-only-not-a-real-secret',
+        runtime:{revision:0,allowedOrigins:[],turnstile:{enabled:false,siteKey:'',secretConfigured:false,failureThreshold:3}},
+        policy:'quarantine',nextId:2000,reauthUntil:0,
     };
 }

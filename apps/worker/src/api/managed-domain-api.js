@@ -3,7 +3,7 @@ import result from '../model/result';
 import BizError from '../error/biz-error';
 import { isAdmin } from '../security/admin-identity';
 import managedDomainService from '../service/managed-domain-service';
-import { requireSameOrigin, requireSameOriginRead } from '../service/oauth-provider-config-service';
+import { requireSameOrigin, requireSameOriginRead } from '../utils/request-guard';
 import recentAuthService from '../service/recent-auth-service';
 import { readLimitedJson } from '../utils/req-utils';
 

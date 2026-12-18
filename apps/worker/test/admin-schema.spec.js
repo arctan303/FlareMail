@@ -65,6 +65,35 @@ async function removeCliTokenPatch() {
   await env.db.prepare('DELETE FROM schema_migrations WHERE version = 330').run();
 }
 
+async function restoreRetiredSchema() {
+  await env.db.prepare(`CREATE TABLE IF NOT EXISTS oauth_authorization_code (
+    code_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL,
+    user_id INTEGER NOT NULL, code_challenge TEXT NOT NULL, created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL, used_at INTEGER
+  )`).run();
+  const settingColumns = (await env.db.prepare("PRAGMA table_info('setting')").all()).results.map(column => column.name);
+  for (const [name, definition] of [
+    ['oauth_provider_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+    ['oauth_provider_revision', 'INTEGER NOT NULL DEFAULT 0'],
+    ['oauth_provider_clients', "TEXT NOT NULL DEFAULT '[]'"],
+  ]) {
+    if (!settingColumns.includes(name)) await env.db.prepare(`ALTER TABLE setting ADD COLUMN ${name} ${definition}`).run();
+  }
+  const runtimeColumns = (await env.db.prepare("PRAGMA table_info('runtime_config')").all()).results.map(column => column.name);
+  for (const [name, definition] of [
+    ['oauth_issuer', "TEXT NOT NULL DEFAULT ''"],
+    ['oauth_secret', "TEXT NOT NULL DEFAULT ''"],
+    ['legacy_imported', 'INTEGER NOT NULL DEFAULT 1'],
+  ]) {
+    if (!runtimeColumns.includes(name)) await env.db.prepare(`ALTER TABLE runtime_config ADD COLUMN ${name} ${definition}`).run();
+  }
+  await env.db.prepare('UPDATE runtime_config SET legacy_imported = 1').run();
+  for (const column of ['turnstile_enabled', 'turnstile_failure_threshold']) {
+    if (runtimeColumns.includes(column)) await env.db.prepare(`ALTER TABLE runtime_config DROP COLUMN ${column}`).run();
+  }
+  await env.db.prepare('DELETE FROM schema_migrations WHERE version IN (331, 332)').run();
+}
+
 beforeAll(async () => {
   await dbInit.migrate(context());
   await markInstalled(env, ['example.com'], []);
@@ -102,8 +131,8 @@ describe.sequential('admin database schema inspection API', () => {
     const body = await res.json();
     expect(body.code).toBe(200);
     expect(body.data).toMatchObject({
-      currentVersion: { id: 330, label: 'v3.30' },
-      latestVersion: { id: 330, label: 'v3.30' },
+      currentVersion: { id: 332, label: 'v3.32' },
+      latestVersion: { id: 332, label: 'v3.32' },
       upgradeRequired: false,
       upgradeBlocking: false,
       upgradeSupported: true,
@@ -112,9 +141,9 @@ describe.sequential('admin database schema inspection API', () => {
     expect(Array.isArray(body.data.history)).toBe(true);
     expect(body.data.history.length).toBeGreaterThanOrEqual(14);
     const topPatch = body.data.history[0];
-    expect(topPatch.version).toBe(330);
-    expect(topPatch.label).toBe('v3.30');
-    expect(topPatch.descKey).toBe('schemaPatch330');
+    expect(topPatch.version).toBe(332);
+    expect(topPatch.label).toBe('v3.32');
+    expect(topPatch.descKey).toBe('schemaPatch332');
     expect(topPatch.appliedTime).toBeTruthy();
   });
 
@@ -135,12 +164,13 @@ describe.sequential('admin database schema inspection API', () => {
       env.db.prepare('ALTER TABLE user DROP COLUMN preserved_session_hash'),
       env.db.prepare('DROP TABLE session_revocation'),
     ]);
+    await restoreRetiredSchema();
 
     const behindRes = await api('/admin/schema', { cookie: adminCookie });
     expect(behindRes.status).toBe(200);
     const behindData = (await behindRes.json()).data;
     expect(behindData.currentVersion).toMatchObject({ id: 324, label: 'v3.24' });
-    expect(behindData.latestVersion).toMatchObject({ id: 330, label: 'v3.30' });
+    expect(behindData.latestVersion).toMatchObject({ id: 332, label: 'v3.32' });
     expect(behindData.upgradeRequired).toBe(true);
     expect(behindData.upgradeBlocking).toBe(false);
     expect(behindData.pendingPatches).toEqual([
@@ -150,6 +180,8 @@ describe.sequential('admin database schema inspection API', () => {
       expect.objectContaining({ version: 328, label: 'v3.28', descKey: 'schemaPatch328' }),
       expect.objectContaining({ version: 329, label: 'v3.29', descKey: 'schemaPatch329' }),
       expect.objectContaining({ version: 330, label: 'v3.30', descKey: 'schemaPatch330' }),
+      expect.objectContaining({ version: 331, label: 'v3.31', descKey: 'schemaPatch331' }),
+      expect.objectContaining({ version: 332, label: 'v3.32', descKey: 'schemaPatch332' }),
     ]);
     expect((await login(ADMIN))).toBeTruthy();
 
@@ -161,8 +193,8 @@ describe.sequential('admin database schema inspection API', () => {
     const afterRes = await api('/admin/schema', { cookie: adminCookie });
     expect(afterRes.status).toBe(200);
     const afterData = (await afterRes.json()).data;
-    expect(afterData.currentVersion).toMatchObject({ id: 330, label: 'v3.30' });
-    expect(afterData.latestVersion).toMatchObject({ id: 330, label: 'v3.30' });
+    expect(afterData.currentVersion).toMatchObject({ id: 332, label: 'v3.32' });
+    expect(afterData.latestVersion).toMatchObject({ id: 332, label: 'v3.32' });
     expect(afterData.upgradeRequired).toBe(false);
     expect(afterData.pendingPatches).toEqual([]);
     const replyToColumn = (await env.db.prepare("PRAGMA table_info('email')").all()).results.find(column => column.name === 'reply_to');
@@ -170,6 +202,12 @@ describe.sequential('admin database schema inspection API', () => {
     expect(await env.db.prepare('SELECT subject, text, reply_to AS replyTo FROM email WHERE email_id = ?').bind(existing.emailId).first())
       .toMatchObject({ subject: 'preserved 324 mail', text: 'unchanged body', replyTo: '[]' });
     expect(await env.db.prepare('SELECT * FROM setting').first()).toEqual(settingBefore);
+    const settingColumns = (await env.db.prepare("PRAGMA table_info('setting')").all()).results.map(column => column.name);
+    expect(settingColumns).not.toContain('oauth_provider_enabled');
+    expect(settingColumns).not.toContain('oauth_provider_revision');
+    expect(settingColumns).not.toContain('oauth_provider_clients');
+    expect((await env.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('oauth_authorization_code','webhook_config','webhook_delivery')").all()).results)
+      .toEqual([]);
 
     expect((await api('/admin/upgrade', { method: 'POST', cookie: adminCookie })).status).toBe(200);
     expect(await env.db.prepare('SELECT reply_to AS replyTo FROM email WHERE email_id = ?').bind(existing.emailId).first())
@@ -190,12 +228,13 @@ describe.sequential('admin database schema inspection API', () => {
       env.db.prepare('DROP TABLE mail_provider_config'),
       env.db.prepare('DELETE FROM schema_migrations WHERE version = 324'),
     ]);
+    await restoreRetiredSchema();
 
     const behind = await api('/admin/schema', { cookie: adminCookie });
     expect(behind.status).toBe(200);
     const behindData = (await behind.json()).data;
     expect(behindData.currentVersion).toMatchObject({ id: 323, label: 'v3.23' });
-    expect(behindData.latestVersion).toMatchObject({ id: 330, label: 'v3.30' });
+    expect(behindData.latestVersion).toMatchObject({ id: 332, label: 'v3.32' });
     expect(behindData).toMatchObject({ upgradeRequired: true, upgradeBlocking: false, upgradeSupported: true });
     expect(behindData.pendingPatches).toEqual([
       expect.objectContaining({ version: 324, descKey: 'schemaPatch324' }),
@@ -205,14 +244,16 @@ describe.sequential('admin database schema inspection API', () => {
       expect.objectContaining({ version: 328, descKey: 'schemaPatch328' }),
       expect.objectContaining({ version: 329, descKey: 'schemaPatch329' }),
       expect.objectContaining({ version: 330, descKey: 'schemaPatch330' }),
+      expect.objectContaining({ version: 331, descKey: 'schemaPatch331' }),
+      expect.objectContaining({ version: 332, descKey: 'schemaPatch332' }),
     ]);
     expect(await login(ADMIN)).toBeTruthy();
 
     expect((await api('/admin/upgrade', { method: 'POST', cookie: adminCookie })).status).toBe(200);
     const upgraded = (await (await api('/admin/schema', { cookie: adminCookie })).json()).data;
     expect(upgraded).toMatchObject({
-      currentVersion: { id: 330, label: 'v3.30' },
-      latestVersion: { id: 330, label: 'v3.30' },
+      currentVersion: { id: 332, label: 'v3.32' },
+      latestVersion: { id: 332, label: 'v3.32' },
       upgradeRequired: false,
       upgradeBlocking: false,
     });
@@ -255,9 +296,10 @@ describe.sequential('admin database schema inspection API', () => {
       env.db.prepare('ALTER TABLE user DROP COLUMN preserved_session_hash'),
       env.db.prepare('DROP TABLE session_revocation'),
     ]);
+    await restoreRetiredSchema();
     try {
       const schema = (await (await api('/admin/schema', { cookie: adminCookie })).json()).data;
-      expect(schema).toMatchObject({ currentVersion: { id: 325 }, latestVersion: { id: 330 }, upgradeRequired: true, upgradeBlocking: false });
+      expect(schema).toMatchObject({ currentVersion: { id: 325 }, latestVersion: { id: 332 }, upgradeRequired: true, upgradeBlocking: false });
       expect(await login(ADMIN)).toBeTruthy();
       const legacyLogout = await login(ADMIN);
       expect((await api('/logout', { method: 'DELETE', cookie: legacyLogout })).status).toBe(200);

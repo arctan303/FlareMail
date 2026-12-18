@@ -9,7 +9,7 @@ import { isAdmin } from '../security/admin-identity';
 import recentAuthService from '../service/recent-auth-service';
 import adminIdentityService from '../service/admin-identity-service';
 import setupSessionService from '../service/setup-session-service';
-import { requireSameOrigin, requireSameOriginRead } from '../service/oauth-provider-config-service';
+import { requireSameOrigin, requireSameOriginRead } from '../utils/request-guard';
 import { readLimitedJson } from '../utils/req-utils';
 
 const MAX_SETUP_TOKEN_BODY_BYTES = 16 * 1024;

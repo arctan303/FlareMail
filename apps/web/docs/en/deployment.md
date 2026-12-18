@@ -52,7 +52,7 @@ Use an external mailbox: mail within the same instance may use internal delivery
 
 ## Add a website domain (optional)
 
-Open the Worker in Cloudflare → Settings → Domains & Routes, and add a Custom Domain such as mail.example.com. It must belong to a Cloudflare DNS zone in your account. Sign in from the new URL. Update Google callbacks or the OAuth issuer if already configured. [Official steps](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+Open the Worker in Cloudflare → Settings → Domains & Routes, and add a Custom Domain such as mail.example.com. It must belong to a Cloudflare DNS zone in your account. Sign in from the new URL. Update Google callbacks if already configured. [Official steps](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
 
 A website domain does not configure email delivery. Continue with [administrator configuration](/docs/en/administration) to add members, branding and optional sign-in methods.
 

@@ -4,8 +4,6 @@ import userService from './service/user-service';
 import emailService from './service/email-service';
 import attService from './service/att-service';
 import unmatchedService from './service/unmatched-service';
-import oauthProviderService from './service/oauth-provider-service';
-import webhookService from './service/webhook-service';
 import mailRecoveryService from './service/mail-recovery-service';
 
 export default {
@@ -19,8 +17,7 @@ export default {
 			return app.fetch(req, env, ctx);
 		}
 
-		if (url.pathname.startsWith('/login/oauth/') || url.pathname.startsWith('/oauth/')
-			|| url.pathname === '/.well-known/oauth-authorization-server'
+		if (url.pathname.startsWith('/login/oauth/') || url.pathname.startsWith('/oauth/bind/')
 			|| url.pathname === '/manifest.webmanifest') {
 			return app.fetch(req, env, ctx);
 		}
@@ -31,7 +28,6 @@ export default {
 	async scheduled(c, env, ctx) {
 		if (c.cron === '* * * * *') {
 			await mailRecoveryService.cleanup({ env });
-			await webhookService.drain({ env });
 			return;
 		}
 		await userService.resetDaySendCount({ env })
@@ -40,7 +36,5 @@ export default {
 		await emailService.completeReceiveAll({ env })
 		await attService.cleanupDeleteQueue({ env })
 		await unmatchedService.cleanExpired({ env })
-		await oauthProviderService.cleanupExpiredCodes({ env })
-		await webhookService.drain({ env })
 	},
 };

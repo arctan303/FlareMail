@@ -116,14 +116,17 @@ describe.sequential('unified settings confirmation policy', () => {
     expect((await api('/setting/set', { method: 'PUT', cookie, body: { title: 'Confirmation test brand' } })).status).toBe(200);
     expect((await api('/setting/set', { method: 'PUT', cookie, body: { googleOauthEnabled: 0 } })).status).toBe(428);
   });
-  it('keeps secret disclosure independently password protected while settings confirmation is off', async () => {
+  it('no longer exposes the retired OAuth shared-secret endpoint while settings confirmation is off', async () => {
     const cookie = await login();
-    await env.db.prepare("UPDATE runtime_config SET oauth_issuer = 'https://mail.example.com', oauth_secret = 'confirmation-private-secret' WHERE id = 1").run();
-    for (const body of [{}, { password: 'incorrect' }]) {
-      expect((await api('/setting/runtime/oauth-secret', { method: 'POST', cookie, body })).status).toBe(403);
+    for (const body of [{}, { password: 'incorrect' }, { password: PASSWORD }]) {
+      const response = await api('/setting/runtime/oauth-secret', { method: 'POST', cookie, body });
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain('confirmation-private-secret');
     }
-    const correct = await api('/setting/runtime/oauth-secret', { method: 'POST', cookie, body: { password: PASSWORD } });
-    expect((await correct.json()).data.secret).toBe('confirmation-private-secret');
+    const runtimeResponse = await api('/setting/runtime', { cookie });
+    expect(await runtimeResponse.text()).not.toContain('confirmation-private-secret');
+    const query = await api('/setting/query', { cookie });
+    expect(await query.text()).not.toContain('confirmation-private-secret');
   });
   it('removes shared proofs on logout and rejects further writes', async () => {
     const cookie = await login(); expect(await env.kv.get(await key(cookie))).not.toBeNull();

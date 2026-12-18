@@ -163,6 +163,8 @@
       :owner-id="userStore.user.userId"
       :attachments="form.attachments"
       @add="addSavedAttachment"
+      @remove="removeSavedAttachmentFromMail"
+      @rename="renameSavedAttachmentInForm"
     />
   </div>
   </transition>
@@ -186,6 +188,7 @@ import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
 import {fileToBase64, formatBytes} from "@/utils/file-utils.js";
+import {attachmentReferenceId, composeAttachmentFromLibrary, validateAttachmentAddition} from "@/utils/attachment-library.js";
 import {getIconByName} from "@/utils/icon-utils.js";
 import sendPercent from "@/components/send-percent/index.vue"
 import {formatDetailDate} from "@/utils/day.js";
@@ -282,7 +285,7 @@ const accountOptions = computed(() => senderAccounts.value.map(account => ({
 })))
 const senderDomainDisabled = computed(() => !isMailboxDomainEnabled(form.sendEmail, userStore.user?.domainList, settingStore.settings?.domainList))
 const savingDefaultSender = ref(false);
-const canSetDefaultSender = computed(() => import.meta.env.MODE !== 'pages' && !form.draftId && !form.sendType
+const canSetDefaultSender = computed(() => import.meta.env.MODE !== 'pages' && !form.draftId
   && Number(form.accountId) > 0 && !senderDomainDisabled.value);
 const isDefaultSender = computed(() => {
   const preferred = userStore.user.defaultSendAccount;
@@ -457,10 +460,32 @@ function delAtt(index) {
   form.attachments.splice(index, 1);
 }
 
+function attachmentBudgetMessage(reason) {
+  if (reason === 'count') return t('savedAttachments.tooMany');
+  if (reason === 'total') return t('savedAttachments.tooLargeTotal');
+  return t('savedAttachments.invalidSize');
+}
+
 function addSavedAttachment(file) {
   if (!show.value || !showSavedAttachments.value || Number(file.userId) !== Number(userStore.user.userId)) return;
-  if (form.attachments.some(item => item.savedAttachmentId === file.id)) return;
-  form.attachments.push({ savedAttachmentId: file.id, filename: file.filename, size: file.size, contentType: file.contentType });
+  if (form.attachments.some(item => attachmentReferenceId(item) === file.id)) return;
+  const budget = validateAttachmentAddition(form.attachments, [{ size: file.size }]);
+  if (!budget.ok) {
+    ElMessage.error(attachmentBudgetMessage(budget.reason));
+    return;
+  }
+  form.attachments.push(composeAttachmentFromLibrary(file));
+}
+
+function removeSavedAttachmentFromMail(id) {
+  if (!show.value || !showSavedAttachments.value) return;
+  const index = form.attachments.findIndex(item => attachmentReferenceId(item) === id);
+  if (index >= 0) form.attachments.splice(index, 1);
+}
+
+function renameSavedAttachmentInForm({ id, filename }) {
+  const item = form.attachments.find(entry => attachmentReferenceId(entry) === id);
+  if (item && filename) item.filename = filename;
 }
 
 function chooseFile() {
@@ -469,8 +494,14 @@ function chooseFile() {
   doc.multiple = true;
   doc.click()
   doc.onchange = async (e) => {
-    const fileList = e.target.files;
-    for (const file of fileList) {
+    const selected = Array.from(e.target.files || []);
+    if (!selected.length) return;
+    const budget = validateAttachmentAddition(form.attachments, selected.map(file => ({ size: file.size })));
+    if (!budget.ok) {
+      ElMessage.error(attachmentBudgetMessage(budget.reason));
+      return;
+    }
+    for (const file of selected) {
       const size = file.size
       const filename = file.name
       const contentType = file.type

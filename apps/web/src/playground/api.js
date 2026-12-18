@@ -97,7 +97,9 @@ export function createPlaygroundApi(locale='zh') {
             const ownerId = method === 'GET' ? p.ownerId : d.ownerId;
             if (ownerId != null && Number(ownerId) !== 1) fail('邮箱会话已变化。', 'The mailbox session changed.', 409);
             if (method === 'GET') {
-                const records = [...savedFiles.values()].reverse().filter(({ cursor }) => !p.before || cursor < Number(p.before));
+                const term = String(p.q || '').trim().toLowerCase();
+                const records = [...savedFiles.values()].reverse().filter(({ cursor, item }) => (!p.before || cursor < Number(p.before))
+                    && (!term || item.filename.toLowerCase().includes(term)));
                 const page = records.slice(0, 30);
                 return { available: true, userId: 1, items: clone(page.map(({ item }) => item)), nextBefore: records.length > page.length ? page.at(-1).cursor : null };
             }
@@ -113,15 +115,17 @@ export function createPlaygroundApi(locale='zh') {
             savedFiles.set(item.id, { item, cursor: state.nextId++, blob: new Blob([bytes], { type: item.contentType }) });
             return clone(item);
         }
+        if (method === 'PATCH' && /^\/my\/saved-attachments\/[a-f0-9-]{36}$/.test(path)) {
+            const saved = savedFiles.get(path.split('/').at(-1));
+            if (!saved) fail('常用附件已移除。', 'The saved attachment was removed.', 404);
+            const filename = String(d.filename || '').trim();
+            if (!filename || filename.length > 255 || /[\r\n\0]/.test(filename)) fail('文件名无效。', 'Invalid file name.', 400);
+            saved.item = { ...saved.item, filename };
+            return clone(saved.item);
+        }
         if (method === 'DELETE' && /^\/my\/saved-attachments\/[a-f0-9-]{36}$/.test(path)) {
             if (!savedFiles.delete(path.split('/').at(-1))) fail('常用附件已移除。', 'The saved attachment was removed.', 404);
             return {};
-        }
-        if (method === 'GET' && /^\/my\/webhooks\/\d+(\/deliveries)?$/.test(path)) {
-            const accountId = Number(path.split('/')[3]);
-            if (!myAccounts().some(a => a.accountId === accountId)) fail('邮箱不存在。', 'Mailbox not found.', 404);
-            return path.endsWith('/deliveries') ? { list: [], nextBefore: null }
-                : { accountId, url: '', enabled: false, mode: null, allowlist: [], hasSecret: false, revision: 0 };
         }
         if(method!=='GET' && /^\/(setting|admin|my|user|unmatched)\//.test(path) && key!=='PUT /my/locale')
             fail('体验中的设置仅供查看，语言与外观可以切换。','Settings are read-only in the experience. Language and appearance can be changed.');
@@ -277,8 +281,9 @@ export function createPlaygroundApi(locale='zh') {
             if(seen.size>20)fail('收件人、抄送和密送合计最多20人。','To, Cc and Bcc can contain at most 20 recipients.');
             const account=required(myAccounts(),'accountId',d.accountId);
             const attachments=(d.attachments||[]).map(att=>{
-                if (att.savedAttachmentId !== undefined) {
-                    const saved = savedFiles.get(att.savedAttachmentId);
+                const referenceId = att.attachmentId !== undefined ? att.attachmentId : att.savedAttachmentId;
+                if (referenceId !== undefined) {
+                    const saved = savedFiles.get(referenceId);
                     if (!saved) fail('常用附件已移除。', 'The saved attachment was removed.', 404);
                     const { filename, size, contentType } = saved.item;
                     const key = 'uploads/' + state.nextId++ + '/' + filename;
@@ -343,20 +348,15 @@ export function createPlaygroundApi(locale='zh') {
         case 'GET /setting/runtime': return clone(state.runtime);
         case 'PUT /setting/runtime':
             if(d.allowedOrigins)state.runtime.allowedOrigins=d.allowedOrigins;
-            for(const field of ['oauth','turnstile'])if(d[field]){
-                const value=d[field];
-                if(value.issuer!==undefined)state.runtime[field].issuer=value.issuer;
-                if(value.siteKey!==undefined)state.runtime[field].siteKey=value.siteKey;
-                if(value.secretAction==='replace'){state.runtime[field].secretConfigured=true;if(field==='oauth')state.oauthSecret=value.secret;}
-                if(value.secretAction==='clear'){state.runtime[field].secretConfigured=false;if(field==='oauth')state.oauthSecret='';}
+            if(d.turnstile){
+                const value=d.turnstile;
+                if(value.enabled!==undefined)state.runtime.turnstile.enabled=value.enabled;
+                if(value.failureThreshold!==undefined)state.runtime.turnstile.failureThreshold=value.failureThreshold;
+                if(value.siteKey!==undefined)state.runtime.turnstile.siteKey=value.siteKey;
+                if(value.secretAction==='replace')state.runtime.turnstile.secretConfigured=true;
+                if(value.secretAction==='clear')state.runtime.turnstile.secretConfigured=false;
             }
             state.runtime.revision++;return clone(state.runtime);
-        case 'POST /setting/runtime/oauth-secret':
-            if(!String(d.password||'').trim())fail('请输入任意非空示例密码。','Enter any non-empty sample password.');
-            return {secret:state.oauthSecret};
-        case 'GET /setting/oauth-provider': return clone({...state.provider,issuerReady:!!state.runtime.oauth.issuer,secretReady:state.runtime.oauth.secretConfigured});
-        case 'PUT /setting/oauth-provider/enabled': state.provider.enabled=d.enabled;state.provider.revision++;return clone(state.provider);
-        case 'PUT /setting/oauth-provider/clients': state.provider.clients=clone(d.clients);state.provider.revision++;return clone(state.provider);
         case 'POST /setting/brand-assets': {
             const type=d.get('type'),logo=d.get('file');
             if(type==='logo'&&logo instanceof Blob)state.settings.siteLogo=objectUrl(logo);

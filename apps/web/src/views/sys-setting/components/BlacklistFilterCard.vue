@@ -7,7 +7,6 @@
         </div>
         <div>
           <h3 class="card-title arc-serif-title">{{ $t('sysFilterTitle') }}</h3>
-          <p class="card-desc">{{ $t('sysFilterDesc') }}</p>
         </div>
       </div>
     </div>
@@ -16,19 +15,18 @@
       <div class="form-grid">
         <div class="field-item">
           <label class="field-label">{{ $t('sysBlackFromLabel') }}</label>
-          <el-input v-model="form.blackFrom" placeholder="spammer.com,sender@example.com" />
+          <el-input v-model="form.blackFrom" name="mail-filter-senders" autocomplete="off" placeholder="spammer.com,sender@example.com" />
           <span class="field-hint">{{ $t('sysBlackFromHint') }}</span>
         </div>
 
         <div class="field-item">
           <label class="field-label">{{ $t('sysBlackSubjectLabel') }}</label>
-          <el-input v-model="form.blackSubject" :placeholder="$t('sysBlackSubjectPlaceholder')" />
-          <span class="field-hint">{{ $t('sysBlackSubjectHint') }}</span>
+          <el-input v-model="form.blackSubject" name="mail-filter-subjects" autocomplete="off" :placeholder="$t('sysBlackSubjectPlaceholder')" />
         </div>
 
         <div class="field-item field-wide">
           <label class="field-label">{{ $t('sysBlackContentLabel') }}</label>
-          <el-input v-model="form.blackContent" :placeholder="$t('sysBlackContentPlaceholder')" />
+          <el-input v-model="form.blackContent" name="mail-filter-content" autocomplete="off" :placeholder="$t('sysBlackContentPlaceholder')" />
           <span class="field-hint">{{ $t('sysBlackContentHint') }}</span>
         </div>
       </div>

@@ -8,7 +8,6 @@
         </div>
         <div>
           <h3 class="card-title arc-serif-title">{{ $t('cliAccessTitle') }}</h3>
-          <p class="card-desc">{{ $t('cliAccessDesc') }}</p>
         </div>
       </div>
       <div class="header-actions">
@@ -79,10 +78,6 @@
 
         <div v-else-if="!tokens.length" class="cli-empty">
           <p class="cli-token-placeholder">{{ $t('cliTokenEmpty') }}</p>
-          <el-button type="primary" class="arc-btn primary-action" @click="openCreateDialog">
-            <Icon icon="solar:add-circle-linear" width="16" height="16" class="btn-icon" />
-            {{ $t('cliTokenCreate') }}
-          </el-button>
         </div>
 
         <template v-else>
@@ -133,14 +128,16 @@
       <div class="create-form">
         <div class="field-item">
           <label class="field-label" for="cli-token-name">{{ $t('cliTokenName') }}</label>
-          <el-input
-            id="cli-token-name"
-            v-model="form.name"
-            :placeholder="$t('cliTokenNamePlaceholder')"
-            maxlength="64"
-            show-word-limit
-            @keyup.enter="submitCreate"
-          />
+            <el-input
+              id="cli-token-name"
+              v-model="form.name"
+              name="cli-token-name"
+              autocomplete="off"
+              :placeholder="$t('cliTokenNamePlaceholder')"
+              maxlength="64"
+              show-word-limit
+              @keyup.enter="submitCreate"
+            />
         </div>
 
         <div class="field-item">
@@ -234,12 +231,11 @@ const props = defineProps({
   runSensitive: { type: Function, required: true }
 })
 
-const SCOPES = ['mail:read', 'mail:send', 'mail:modify', 'webhook:manage']
+const SCOPES = ['mail:read', 'mail:send', 'mail:modify']
 const SCOPE_LABEL_KEYS = {
   'mail:read': 'cliTokenScopeMailRead',
   'mail:send': 'cliTokenScopeMailSend',
   'mail:modify': 'cliTokenScopeMailModify',
-  'webhook:manage': 'cliTokenScopeWebhookManage',
 }
 const PRESETS = [
   { key: 'read', scopes: ['mail:read'], labelKey: 'cliTokenPresetRead' },

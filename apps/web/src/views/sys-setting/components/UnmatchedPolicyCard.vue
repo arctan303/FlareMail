@@ -25,7 +25,13 @@
           <span class="policy-info"><span class="policy-name">{{ option.label }}</span><span class="policy-desc">{{ option.desc }}</span></span>
         </label>
       </div>
-      <p class="field-hint" role="status">{{ policySaving ? $t('sysUnmatchedSaving') : $t('sysUnmatchedInstant') }}</p>
+      <p v-if="policySaving" class="field-hint" role="status">{{ $t('sysUnmatchedSaving') }}</p>
+      <div class="quarantine-entry">
+        <el-button class="view-quarantine-btn" @click="openQuarantine">
+          <Icon icon="solar:inbox-linear" width="16" height="16" />
+          <span>{{ $t('sysUnmatchedViewQuarantine') }}</span>
+        </el-button>
+      </div>
     </div>
   </div>
 </template>
@@ -33,6 +39,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { Icon } from '@iconify/vue'
 
 defineProps({
@@ -44,6 +51,10 @@ defineProps({
 
 defineEmits(['change', 'reload'])
 const { t } = useI18n()
+const router = useRouter()
+function openQuarantine() {
+  router.push({ name: 'unmatched' })
+}
 // The radio values are protocol values, so only the labels follow the language.
 const options = computed(() => [
   { value: 'reject', label: t('sysUnmatchedReject'), desc: t('sysUnmatchedRejectDesc') },
@@ -62,4 +73,7 @@ const options = computed(() => [
 .policy-info { display:flex; flex-direction:column; gap:4px; }
 .policy-name { color:var(--text-strong); font-size:14px; font-weight:500; }
 .policy-desc { color:var(--muted); font-size:12px; line-height:1.6; }
+.quarantine-entry { display:flex; justify-content:flex-start; }
+.quarantine-entry .el-button { margin-left:0; }
+@container (max-width:560px) { .quarantine-entry .el-button { width:100%; justify-content:center; } }
 </style>

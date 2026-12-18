@@ -8,15 +8,9 @@ app.use('*', async (c, next) => {
 	try {
 		await next();
 	} finally {
-		const silentFrameAncestor = c.res.headers.get('X-OAuth-Silent-Frame-Ancestor');
-		c.res.headers.delete('X-OAuth-Silent-Frame-Ancestor');
 		c.header('X-Content-Type-Options', 'nosniff');
 		c.header('Referrer-Policy', 'no-referrer');
-		if (silentFrameAncestor) {
-			c.header('Content-Security-Policy', `default-src 'none'; frame-ancestors ${silentFrameAncestor}`);
-		} else {
-			c.header('X-Frame-Options', 'DENY');
-		}
+		c.header('X-Frame-Options', 'DENY');
 		c.header('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');
 		c.header('Permissions-Policy', 'camera=(), geolocation=(), microphone=()');
 	}

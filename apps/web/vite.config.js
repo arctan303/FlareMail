@@ -52,7 +52,6 @@ export default defineConfig(({mode}) => {
                 '/api': devWorkerProxy(),
                 '/login/oauth': devWorkerProxy(),
                 '/oauth': devWorkerProxy(),
-                '/.well-known/oauth-authorization-server': devWorkerProxy(),
                 '/manifest.webmanifest': devWorkerProxy(),
             },
         },

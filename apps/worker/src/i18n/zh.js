@@ -52,6 +52,8 @@ const zh = {
 	botVerifyFail: '人机验证失败，请重试',
 	turnstileTriggerHint: '账号或密码错误，请完成人机验证后再试',
 	rateLimitExceeded: '请求过于频繁，请稍后再试',
+	rateLimitUnavailable: '限流服务不可用，请稍后重试。',
+	emailNotFound: '邮件不存在。',
 	turnstileIncomplete: '人机验证配置不完整',
 	turnstileNotConfigured: '人机验证未配置',
 	authExpired: '身份认证失效,请重新登录',

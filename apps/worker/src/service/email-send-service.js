@@ -2,7 +2,7 @@ import { Resend } from 'resend';
 import { validateCloudflareMessage } from '../utils/cloudflare-mail';
 import dayjs from 'dayjs';
 import kvConst from '../const/kv-const';
-import { emailConst, isDel, settingConst } from '../const/entity-const';
+import { emailConst, isDel } from '../const/entity-const';
 import fileUtils from '../utils/file-utils';
 import emailUtils from '../utils/email-utils';
 import BizError from '../error/biz-error';
@@ -11,13 +11,12 @@ import email from '../entity/email';
 import { att } from '../entity/att';
 import { and, eq } from 'drizzle-orm';
 import attService from './att-service';
-import settingService from './setting-service';
 import accountService from './account-service';
 import userService from './user-service';
-import webhookService from './webhook-service';
 import managedDomainService from './managed-domain-service';
 import { t } from '../i18n/i18n';
 import internalForwardService from './internal-forward-service';
+import { selectPersistedAdmin } from '../security/admin-identity';
 
 const RESEND_MESSAGE_ID_TIMEOUT_MS = 5000;
 const RESEND_MESSAGE_ID_MAX_ATTEMPTS = 3;
@@ -403,7 +402,10 @@ export const emailSendService = {
 	},
 
 	async HandleOnSiteEmail(c, receiveEmail, sendEmailData, attList, forwardContent = {}) {
-		const { noRecipient } = await settingService.query(c);
+		// The persisted administrator's unmatched policy is the single source of truth:
+		// reject (bounce), drop (accept silently) or quarantine (store unreviewed copy).
+		const adminRow = await selectPersistedAdmin(c);
+		const unmatchedPolicy = adminRow?.unmatchedPolicy || 'reject';
 		const accountList = (await Promise.all(receiveEmail.map(async address => {
 			const accountRow = await accountService.selectByEmail(c, address);
 			if (!accountRow) return null;
@@ -425,7 +427,11 @@ export const emailSendService = {
 				continue;
 			}
 			const accountRow = accountList.find(row => row.email.toLowerCase() === address.toLowerCase());
-			if (!accountRow && noRecipient === settingConst.noRecipient.CLOSE) {
+			if (!accountRow && unmatchedPolicy === 'drop') {
+				handledCount++;
+				continue;
+			}
+			if (!accountRow && unmatchedPolicy !== 'quarantine') {
 				handledCount++;
 				bouncedCount++;
 				firstBounceMessage ||= `Recipient not found: <${address}>`;
@@ -439,6 +445,7 @@ export const emailSendService = {
 				accountId: accountRow?.accountId || 0,
 				type: emailConst.type.RECEIVE,
 				status: emailConst.status.SAVING,
+				unread: emailConst.unread.UNREAD,
 				isDel: isDel.DELETE,
 				toEmail: address,
 				toName: emailUtils.getName(address),
@@ -461,8 +468,8 @@ export const emailSendService = {
 					};
 					await orm(c).insert(att).values(attValues).run();
 				}
-				await webhookService.completeReceive(c, accountRow ? emailConst.status.RECEIVE : emailConst.status.NOONE, receivedRow.emailId);
-				webhookService.kick(c, receivedRow.emailId);
+				await c.env.db.prepare('UPDATE email SET status=?, is_del=0 WHERE email_id=?')
+					.bind(accountRow ? emailConst.status.RECEIVE : emailConst.status.NOONE, receivedRow.emailId).run();
 				deliveredCount++;
 				// The local copy is complete before forwarding. Provider failures
 				// remain a recipient-side warning and never ask the sender to retry.

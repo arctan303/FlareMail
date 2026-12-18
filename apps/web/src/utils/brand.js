@@ -79,6 +79,14 @@ function faviconType(url) {
   return 'image/svg+xml'
 }
 
+// iOS ignores SVG touch icons, so vector favicons fall back to the derived 192px raster.
+export function appleTouchIconUrl(faviconUrl) {
+  const url = typeof faviconUrl === 'string' ? faviconUrl.trim() : ''
+  if (!url) return '/favicon-192.png'
+  const path = url.split(/[?#]/)[0].toLowerCase()
+  return path.endsWith('.svg') ? '/favicon-192.png' : url
+}
+
 // Mirrors the locale/theme pattern: the tab title and the splash logo are painted
 // before the bundle runs, so the last known brand has to be readable from storage.
 export const BRAND_STORAGE_KEY = 'brand_cache'
@@ -134,6 +142,16 @@ export function applyBrandToDocument(value, pageTitle = '') {
     icon.setAttribute('href', brand.faviconUrl)
     icon.setAttribute('type', faviconType(brand.faviconUrl))
   })
+
+  const appleTouch = appleTouchIconUrl(brand.faviconUrl)
+  const touchIcons = Array.from(document.querySelectorAll('link[rel="apple-touch-icon"]'))
+  if (!touchIcons.length) {
+    const created = document.createElement('link')
+    created.rel = 'apple-touch-icon'
+    document.head.appendChild(created)
+    touchIcons.push(created)
+  }
+  touchIcons.forEach(icon => icon.setAttribute('href', appleTouch))
   return brand
 }
 

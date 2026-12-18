@@ -7,7 +7,6 @@
         </div>
         <div>
           <h3 class="card-title arc-serif-title">{{ $t('sysResendTitle') }}</h3>
-          <p class="card-desc">{{ $t('sysResendDesc') }}</p>
         </div>
       </div>
     </div>
@@ -19,11 +18,9 @@
         <el-radio-group :model-value="provider" :disabled="upgradeRequired" aria-labelledby="mail-provider-label" class="provider-picker" @update:model-value="$emit('update:provider', $event)">
           <el-radio value="resend" class="provider-option">
             <span class="provider-option-title">Resend</span>
-            <span class="provider-option-desc">{{ $t('sysMailResendDesc') }}</span>
           </el-radio>
           <el-radio value="cloudflare" class="provider-option">
             <span class="provider-option-title">Cloudflare <el-tag size="small" type="warning">Beta</el-tag></span>
-            <span class="provider-option-desc">{{ $t('sysMailCloudflareDesc') }}</span>
           </el-radio>
         </el-radio-group>
       </div>
@@ -42,12 +39,6 @@
       </div>
       <div v-else class="resend-tokens-stack">
         <p v-if="!domains.length" class="field-hint">{{ $t('sysResendNoDomain') }}</p>
-        <div class="info-callout">
-          <Icon icon="solar:info-circle-linear" width="16" height="16" class="callout-icon" />
-          <div class="callout-content">
-            <p>{{ $t('sysResendHint') }}</p>
-          </div>
-        </div>
         <div v-for="domain in domains" :key="domain" class="field-item">
           <div class="token-head">
             <label class="field-label">{{ domain }}</label>
@@ -56,6 +47,8 @@
           <el-input
             v-model="resendTokens[domain]"
             type="password"
+            name="resend-api-key"
+            autocomplete="new-password"
             show-password
             class="input-standard"
             :placeholder="existingTokens?.[domain] ? $t('sysKeepExistingSecret') : 're_...'"
@@ -109,7 +102,6 @@ defineProps({
   :deep(.el-radio__label) { min-width: 0; }
 }
 .provider-option-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.provider-option-desc { display: block; margin-top: 6px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
 .cloudflare-details { display: grid; gap: 14px; }
 @media (max-width: 640px) { .provider-picker { grid-template-columns: 1fr; } }
 

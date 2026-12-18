@@ -7,14 +7,13 @@
         </div>
         <div>
           <h3 class="card-title arc-serif-title">{{ $t('sysDbMaintenanceTitle') }}</h3>
-          <p class="card-desc">{{ $t('sysDbMaintenanceDesc') }}</p>
         </div>
       </div>
       <div class="header-right-actions">
         <el-button
           link
           type="info"
-          :loading="schemaLoading"
+          :disabled="schemaLoading"
           class="reload-btn"
           :title="$t('sysDbReloadSchema')"
           @click="loadSchema"
@@ -58,12 +57,6 @@
               <span class="status-text">{{ isPending ? $t('sysDbStatusPending') : $t('sysDbStatusUpToDate') }}</span>
             </div>
           </div>
-
-          <!-- 安全与维护说明 -->
-          <div class="hero-hint">
-            <Icon icon="solar:shield-check-linear" width="16" height="16" class="hint-icon" />
-            <span class="hint-text">{{ $t('sysDbMaintenanceHint') }}</span>
-          </div>
         </div>
 
         <!-- 主操作行动区 -->
@@ -71,10 +64,10 @@
           <el-button
             class="arc-btn upgrade-cta-btn"
             type="primary"
-            :loading="upgradeLoading"
+            :disabled="upgradeLoading"
             @click="$emit('upgrade')"
           >
-            <Icon icon="fluent:arrow-sync-20-regular" width="16" height="16" class="btn-icon" />
+            <Icon icon="fluent:arrow-sync-20-regular" width="16" height="16" class="btn-icon" :class="{ 'is-spinning': upgradeLoading }" />
             <span>{{ (upgradePending || isPending) ? $t('upgradeDatabase') : $t('sysDbCheckUpgrade') }}</span>
           </el-button>
         </div>
@@ -230,6 +223,10 @@ onMounted(() => {
       .reload-icon {
         flex-shrink: 0;
       }
+
+      .reload-icon.is-spinning {
+        animation: db-spin 0.9s linear infinite;
+      }
     }
   }
 }
@@ -364,21 +361,6 @@ onMounted(() => {
     }
   }
 
-  .hero-hint {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12.5px;
-    color: var(--muted);
-    line-height: 1.45;
-
-    .hint-icon {
-      flex-shrink: 0;
-      color: var(--accent);
-      opacity: 0.8;
-    }
-  }
-
   .hero-actions {
     flex-shrink: 0;
 
@@ -394,6 +376,10 @@ onMounted(() => {
 
       .btn-icon {
         flex-shrink: 0;
+      }
+
+      .btn-icon.is-spinning {
+        animation: db-spin 0.9s linear infinite;
       }
     }
   }
@@ -639,5 +625,13 @@ onMounted(() => {
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.4; transform: scale(0.85); }
+}
+@keyframes db-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reload-icon.is-spinning, .upgrade-cta-btn .btn-icon.is-spinning {
+    animation: none;
+  }
 }
 </style>

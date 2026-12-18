@@ -14,10 +14,6 @@ import app from '../hono/hono';
 const exclude = [
 	'/delivery/resend',
 	'/login',
-	'/oauth/authorize',
-	'/oauth/token',
-	'/oauth/userinfo',
-	'/.well-known/oauth-authorization-server',
 	'/setting/websiteConfig',
 	'/site-assets/brand',
 	'/manifest.webmanifest',
@@ -34,7 +30,6 @@ const requirePerms = [
 	'/setting/set',
 	'/setting/brand-assets',
 	'/setting/query',
-	'/setting/oauth-provider',
 	'/user/delete',
 	'/user/setPwd',
 	'/user/setStatus',
@@ -50,6 +45,7 @@ const requirePerms = [
 	'/unmatched/list',
 	'/unmatched/detail',
 	'/unmatched/delete',
+	'/unmatched/attachment',
 	'/unmatched/policy',
 	'/setting/unmatched-policy'
 ];
@@ -66,8 +62,8 @@ const premKey = {
 	'user:set-pwd': ['/user/setPwd'],
 	'user:set-status': ['/user/setStatus', '/user/restore'],
 	'user:delete': ['/user/delete','/user/deleteAccount'],
-	'setting:query': ['/setting/query', '/setting/oauth-provider'],
-	'setting:set': ['/setting/set', '/setting/brand-assets', '/setting/oauth-provider'],
+	'setting:query': ['/setting/query', '/setting/unmatched-policy', '/unmatched/list', '/unmatched/detail', '/unmatched/attachment', '/unmatched/policy'],
+	'setting:set': ['/setting/set', '/setting/brand-assets', '/setting/unmatched-policy', '/unmatched/policy', '/unmatched/delete'],
 };
 
 app.use('*', async (c, next) => {
@@ -174,12 +170,14 @@ const CLI_SCOPE_RULES = [
 	['GET', /^\/cli\/overview$/, 'mail:read'],
 	['GET', /^\/cli\/emails$/, 'mail:read'],
 	['GET', /^\/cli\/emails\/[^/]+$/, 'mail:read'],
+	['GET', /^\/cli\/attachments$/, 'mail:read'],
 	['GET', /^\/cli\/attachments\/.+$/, 'mail:read'],
+	['POST', /^\/cli\/attachments$/, 'mail:send'],
+	['DELETE', /^\/cli\/attachments\/[^/]+$/, 'mail:send'],
 	['POST', /^\/cli\/emails\/send$/, 'mail:send'],
 	['POST', /^\/cli\/emails\/[^/]+\/reply$/, 'mail:send'],
 	['PUT', /^\/cli\/emails\/[^/]+\/read$/, 'mail:modify'],
 	['DELETE', /^\/cli\/emails\/[^/]+$/, 'mail:modify'],
-	[null, /^\/cli\/webhooks(?:\/.*)?$/, 'webhook:manage'],
 ];
 
 function requiredCliScope(method, path) {

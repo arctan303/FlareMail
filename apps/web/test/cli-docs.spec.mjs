@@ -27,8 +27,8 @@ test('both CLI articles render full instance endpoints, curl and a placeholder A
     const source=fs.readFileSync(new URL('../docs/'+lang+'/cli.md',import.meta.url),'utf8');
     const personalized=personalizeCliDocs(source,'https://inbox.example.org:8443',lang);
     const {html}=renderMarkdown(personalized,lang);
-    for(const path of ['/cli/accounts','/cli/overview','/cli/emails','/cli/emails/:id','/cli/attachments/:key','/cli/emails/send','/cli/emails/:id/reply','/cli/emails/:id/read','/mcp']) assert.ok(html.includes('https://inbox.example.org:8443/api'+path),path);
-    for(const term of ['mail:read','mail:send','mail:modify','webhook:manage','403','hasAtt','mailbox_overview','list_emails','-32003']) assert.ok(html.includes(term),term);
+    for(const path of ['/cli/accounts','/cli/overview','/cli/emails','/cli/emails/:id','/cli/attachments','/cli/attachments/:id','/cli/attachments/:key','/cli/emails/send','/cli/emails/:id/reply','/cli/emails/:id/read','/mcp']) assert.ok(html.includes('https://inbox.example.org:8443/api'+path),path);
+    for(const term of ['mail:read','mail:send','mail:modify','403','hasAtt','mailbox_overview','list_emails','-32003','attachmentId','upload_attachment','delete_email','CLI_RATE_LIMITER','503']) assert.ok(html.includes(term),term);
     assert.ok(html.includes('You are a professional email management assistant'));
     assert.ok(html.includes('&lt;YOUR_CLI_TOKEN&gt;'));
     assert.ok(!personalized.includes(CLI_EXAMPLE_ORIGIN));

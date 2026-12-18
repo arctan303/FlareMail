@@ -7,7 +7,6 @@
         </div>
         <div>
           <h3 class="card-title arc-serif-title">{{ $t('loginMethod') }}</h3>
-          <p class="card-desc">{{ $t('googleCardDesc') }}</p>
         </div>
       </div>
     </div>
@@ -33,7 +32,6 @@
       </template>
       <template v-else>
         <div class="unbound-block">
-          <p class="unbound-desc">{{ $t('googleNotBoundDesc') }}</p>
           <el-button class="arc-btn bind-btn" type="primary" :loading="bindLoading" @click="startBind">
             <svg class="google-g" viewBox="0 0 48 48" aria-hidden="true">
               <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
@@ -263,15 +261,6 @@ async function doUnbind() {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-
-  .unbound-desc {
-    font-size: 13px;
-    color: var(--text-muted);
-    line-height: 1.5;
-    margin: 0;
-    flex: 1;
-    min-width: 220px;
-  }
 
   .bind-btn {
     display: flex;

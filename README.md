@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.1.3-blue" alt="Version: 1.1.3" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.1.4-blue" alt="Version: 1.1.4" /></a>
   <a href="THIRD-PARTY-NOTICES.md"><img src="https://img.shields.io/badge/License-AGPL%203.0-blue.svg" alt="License: AGPL 3.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Cloudflare%20Workers-F38020.svg?logo=cloudflare&logoColor=white" alt="Cloudflare Workers" />
 </p>
@@ -36,8 +36,7 @@ FlareMail 是面向个人的开源域名邮箱，支持日常收发、多个邮�
 - **日常邮件**：收发、回复、转发、附件、搜索、星标、联系人与会话阅读，支持草稿保存和发送撤销。
 - **Web 客户端**：响应式布局、中英双语、深浅色主题、快捷键和可安装的 PWA。
 - **CLI / Agent**：通过个人 Token 查询、读取、发送和回复邮件；HTML 邮件提供可读正文，支持未读过滤与增量查询。
-- **收件 Webhook**：新邮件就绪后通知接收端，可选全部发件人或地址白名单；网页和 CLI 均可管理配置、密钥、测试通知与投递记录。
-- **管理与定制**：网页管理域名、成员、品牌、Google 登录和 OAuth 授权；附件可按需使用私有 R2 存储。
+- **管理与定制**：网页管理域名、成员、品牌和 Google 登录；附件可按需使用私有 R2 存储。
 
 ## 快速部署
 
@@ -63,7 +62,7 @@ Cloudflare 免费计划可用于托管应用和收信，发信可搭配 Resend �
 | 使用场景 | [个人域名邮箱](apps/web/docs/zh/personal-mailbox.md) · [给助手一个邮箱](apps/web/docs/zh/assistant-mailbox.md) |
 | 邮件收发 | [收信配置](apps/web/docs/zh/receiving.md) · [发信配置](apps/web/docs/zh/sending.md) · [日常使用](apps/web/docs/zh/usage.md) |
 | 设置与管理 | [配置说明](apps/web/docs/zh/configuration.md) · [管理员指南](apps/web/docs/zh/administration.md) |
-| 助手与集成 | [CLI / Agent 与 Webhook](apps/web/docs/zh/cli.md) · [OAuth 接入](apps/web/docs/zh/oauth.md) |
+| 助手与集成 | [CLI / Agent](apps/web/docs/zh/cli.md) |
 | 维护与排错 | [更新、备份与恢复](apps/web/docs/zh/updates.md) · [常见问题](apps/web/docs/zh/faq.md) |
 | 开发与体验站 | [本地运行与开发](apps/web/docs/zh/getting-started.md) · [部署体验站](apps/web/docs/zh/pages.md) |
 

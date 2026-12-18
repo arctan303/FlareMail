@@ -7,7 +7,6 @@
         </div>
         <div>
           <h3 class="card-title arc-serif-title">{{ $t('emailForwarding') }}</h3>
-          <p class="card-desc">{{ $t('forwardingCardDesc') }}</p>
         </div>
       </div>
     </div>
@@ -23,6 +22,8 @@
         <div class="inline-form">
           <el-input
               v-model="forwardForm.forwardEmail"
+              name="forwarding-target-email"
+              autocomplete="off"
               :placeholder="$t('forwardingTargetPlaceholder')"
               style="max-width: 380px;"
           />

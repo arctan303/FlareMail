@@ -19,16 +19,28 @@ class McpError extends Error {
 
 const attachmentSchema = {
 	type: 'array',
-	description: 'Optional attachments. Each item needs a filename and Base64-encoded content.',
+	description: 'Optional attachments. At most 10 attachments including inline images; each file must be 10 MiB or smaller and the total 20 MiB or smaller. Each item is either a library reference {attachmentId} (upload once with upload_attachment or reuse a file from list_attachments) or an inline Base64 file {filename, content, contentType}.',
 	items: {
-		type: 'object',
-		properties: {
-			filename: { type: 'string', minLength: 1 },
-			content: { type: 'string', description: 'Base64-encoded file content.' },
-			contentType: { type: 'string', description: 'Optional MIME type; defaults to application/octet-stream.' }
-		},
-		required: ['filename', 'content'],
-		additionalProperties: false
+		oneOf: [
+			{
+				type: 'object',
+				properties: {
+					attachmentId: { type: 'string', minLength: 1, maxLength: 320, description: 'Attachment library file ID from upload_attachment or list_attachments.' }
+				},
+				required: ['attachmentId'],
+				additionalProperties: false
+			},
+			{
+				type: 'object',
+				properties: {
+					filename: { type: 'string', minLength: 1 },
+					content: { type: 'string', description: 'Base64-encoded file content.' },
+					contentType: { type: 'string', description: 'Optional MIME type; defaults to application/octet-stream.' }
+				},
+				required: ['filename', 'content'],
+				additionalProperties: false
+			}
+		]
 	}
 };
 
@@ -47,7 +59,7 @@ const TOOLS = [
 		description: 'Get the token owner\'s mailbox summary: login email, send quota usage (sendCount/sendLimit), effective default sender account ID, and every active mailbox with isDefaultSend, isPrimary, domainEnabled and inbox unreadCount.',
 		inputSchema: { type: 'object', properties: {}, additionalProperties: false },
 		handler: async (c) => {
-			await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'cli-overview', 60);
+			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-overview', 120);
 			return await cliService.overview(c, userContext.getUserId(c));
 		}
 	},
@@ -70,7 +82,7 @@ const TOOLS = [
 			additionalProperties: false
 		},
 		handler: async (c, args) => {
-			await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'cli-emails', 60);
+			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-emails', 120);
 			return await cliService.listEmails(c, userContext.getUserId(c), args);
 		}
 	},
@@ -87,8 +99,43 @@ const TOOLS = [
 			additionalProperties: false
 		},
 		handler: async (c, args) => {
-			await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'cli-email-detail', 60);
+			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-email-detail', 120);
 			return await cliService.getEmail(c, userContext.getUserId(c), args.emailId);
+		}
+	},
+	{
+		name: 'list_attachments',
+		scope: 'mail:read',
+		description: 'List your attachment library uploads (newest first; use before for pagination). Returns opaque attachment IDs you can pass to send_email, reply_email, download_attachment or delete_attachment. Attachments stored on your messages can also be referenced by the ID shown in read_email.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				q: { type: 'string', description: 'Case-insensitive filename substring filter.' },
+				before: { type: 'integer', minimum: 1, description: 'Pagination cursor from nextBefore.' }
+			},
+			additionalProperties: false
+		},
+		handler: async (c, args) => {
+			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-attachment-list', 120);
+			return await cliService.listAttachments(c, userContext.getUserId(c), args);
+		}
+	},
+	{
+		name: 'download_attachment',
+		scope: 'mail:read',
+		description: 'Get metadata and a download URL for one attachment you own. Set includeContent=true to also receive Base64 content; this is only allowed for files up to 1 MiB. Use upload_attachment to add a file to the library, or reuse the returned ID in send_email/reply_email.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				attachmentId: { type: 'string', minLength: 1, maxLength: 320, description: 'Attachment library file ID.' },
+				includeContent: { type: 'boolean', description: 'Return Base64 content for files up to 1 MiB.' }
+			},
+			required: ['attachmentId'],
+			additionalProperties: false
+		},
+		handler: async (c, args) => {
+			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-attachment-download', 120);
+			return await cliService.getAttachment(c, userContext.getUserId(c), args.attachmentId, { includeContent: args.includeContent === true });
 		}
 	},
 	{
@@ -105,16 +152,35 @@ const TOOLS = [
 			additionalProperties: false
 		},
 		handler: async (c, args) => {
-			await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'cli-email-read', 30);
+			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-email-read', 120);
 			const userId = userContext.getUserId(c);
 			await cliService.markEmailRead(c, userId, args.emailId, { unread: args.unread === true });
 			return { id: args.emailId, unread: args.unread === true };
 		}
 	},
 	{
+		name: 'delete_email',
+		scope: 'mail:modify',
+		description: 'Move one message of yours to Trash. The message stays recoverable according to the instance retention policy.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				emailId: { type: 'integer', minimum: 1, description: 'Message ID.' }
+			},
+			required: ['emailId'],
+			additionalProperties: false
+		},
+		handler: async (c, args) => {
+			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-email-delete', 120);
+			const userId = userContext.getUserId(c);
+			await cliService.deleteEmail(c, userId, args.emailId);
+			return { id: args.emailId, deleted: true };
+		}
+	},
+	{
 		name: 'send_email',
 		scope: 'mail:send',
-		description: 'Send a plain-text email, optionally with Base64 attachments. accountId selects the sender mailbox; omit it to use the effective default sender. requestId is generated automatically when omitted; pass the returned value back on retries.',
+		description: 'Send an email, optionally with attachments supplied as library references ({attachmentId}) and/or inline Base64 files, or an optional HTML body. accountId selects the sender mailbox; omit it to use the effective default sender. requestId is generated automatically when omitted; pass the returned value back on retries.',
 		inputSchema: {
 			type: 'object',
 			properties: {
@@ -127,6 +193,7 @@ const TOOLS = [
 				},
 				subject: { type: 'string', minLength: 1, description: 'Subject line.' },
 				body: { type: 'string', description: 'Plain-text message body.' },
+				html: { type: 'string', description: 'Optional HTML message body. When provided it replaces the HTML generated from body.' },
 				cc: { type: 'array', items: { type: 'string' }, description: 'Optional Cc addresses.' },
 				bcc: { type: 'array', items: { type: 'string' }, description: 'Optional Bcc addresses.' },
 				accountId: { type: 'integer', minimum: 1, description: 'Sender mailbox ID. Omit to use the effective default sender.' },
@@ -145,7 +212,7 @@ const TOOLS = [
 	{
 		name: 'reply_email',
 		scope: 'mail:send',
-		description: 'Reply to one message, quoting the original. Uses the original message\'s mailbox, falling back to the effective default sender if that mailbox was deleted. requestId is generated automatically when omitted.',
+		description: 'Reply to one message, quoting the original. Uses the original message\'s mailbox, falling back to the effective default sender if that mailbox was deleted. Attachments accept library references ({attachmentId}) and/or inline Base64 files. requestId is generated automatically when omitted.',
 		inputSchema: {
 			type: 'object',
 			properties: {
@@ -165,6 +232,44 @@ const TOOLS = [
 			const requestId = args.requestId || crypto.randomUUID();
 			const { emailId, ...rest } = args;
 			return await cliService.replyEmail(c, userContext.getUserId(c), emailId, { ...rest, requestId });
+		}
+	},
+	{
+		name: 'upload_attachment',
+		scope: 'mail:send',
+		description: 'Upload one file (up to 10 MiB) to your attachment library and return its attachmentId. Reuse that ID in send_email or reply_email instead of sending Base64 again. Files you own can be listed with list_attachments and removed with delete_attachment.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				filename: { type: 'string', minLength: 1, description: 'File name.' },
+				content: { type: 'string', description: 'Base64-encoded file content.' },
+				contentType: { type: 'string', description: 'Optional MIME type; defaults to application/octet-stream.' }
+			},
+			required: ['filename', 'content'],
+			additionalProperties: false
+		},
+		handler: async (c, args) => {
+			await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'mcp-attachment-upload', 60);
+			const [item] = await cliService.uploadAttachments(c, userContext.getUserId(c), [args]);
+			return item;
+		}
+	},
+	{
+		name: 'delete_attachment',
+		scope: 'mail:send',
+		description: 'Delete one attachment library upload you created. Attachments already stored on messages are immutable and cannot be deleted through this tool. Messages that already reference the file keep their copy.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				attachmentId: { type: 'string', minLength: 1, maxLength: 320, description: 'Attachment library file ID.' }
+			},
+			required: ['attachmentId'],
+			additionalProperties: false
+		},
+		handler: async (c, args) => {
+			await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'mcp-attachment-delete', 60);
+			await cliService.deleteAttachment(c, userContext.getUserId(c), args.attachmentId);
+			return { id: args.attachmentId, deleted: true };
 		}
 	}
 ];
@@ -263,7 +368,7 @@ async function dispatch(c, method, params) {
 			protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.has(requested) ? requested : DEFAULT_PROTOCOL_VERSION,
 			capabilities: { tools: { listChanged: false } },
 			serverInfo: SERVER_INFO,
-			instructions: 'FlareMail MCP server. Tools follow the scopes of the CLI token used for authentication. Start with mailbox_overview to discover mailboxes, then list_emails/read_email; send_email can select a mailbox with accountId, while reply_email always uses the original message\'s mailbox.'
+			instructions: 'FlareMail MCP server. Tools follow the scopes of the CLI token used for authentication. Start with mailbox_overview to discover mailboxes, then list_emails/read_email; mark_email_read and delete_email manage message state. For files, upload_attachment stores a file once and returns an attachmentId; list_attachments/download_attachment inspect your library, and send_email/reply_email accept attachmentId references or inline Base64 files. send_email can select a mailbox with accountId, while reply_email always uses the original message\'s mailbox.'
 		};
 	}
 	if (method === 'ping') return {};

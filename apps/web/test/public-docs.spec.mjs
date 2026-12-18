@@ -45,10 +45,12 @@ test('sitemap and robots expose documents and rendering assets, while leaving ex
     const directives = output.get('robots.txt').trim().split(/\n+/).map(line => line.split(/:\s(.*)/s).slice(0, 2));
     assert.deepEqual(directives.filter(([name]) => name === 'User-agent'), [['User-agent', '*']]);
     assert.deepEqual(directives.filter(([name]) => name === 'Content-Signal'), [['Content-Signal', 'search=yes, ai-input=yes, ai-train=no']]);
-    assert.deepEqual(directives.filter(([name]) => name === 'Allow'), [['Allow', '/docs/'], ['Allow', '/assets/'], ['Allow', '/mail-pwa-512.png'], ['Allow', '/sitemap.xml']]);
+    assert.deepEqual(directives.filter(([name]) => name === 'Allow'), [['Allow', '/docs/'], ['Allow', '/assets/'], ['Allow', '/favicon-512.png'], ['Allow', '/sitemap.xml']]);
     assert.deepEqual(directives.filter(([name]) => name === 'Disallow'), [['Disallow', '/']]);
     assert.deepEqual(directives.filter(([name]) => name === 'Sitemap'), [['Sitemap', origin + '/sitemap.xml']]);
     assert.ok(output.get('docs/en/cli.html').includes('property="og:url" content="' + origin + '/docs/en/cli"'));
+    assert.ok(output.get('docs/en/cli.html').includes('property="og:image" content="' + origin + '/favicon-512.png"'));
+    assert.ok(output.get('docs/en/cli.html').includes('name="twitter:image" content="' + origin + '/favicon-512.png"'));
     assert.equal(DEFAULT_PUBLIC_ORIGIN, CLI_DOCS_SITE);
 });
 

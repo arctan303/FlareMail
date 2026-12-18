@@ -35,7 +35,7 @@ const event=(type,to=['receiver@outside.test'],time=Date.now())=>({type,created_
 beforeAll(async()=>{await dbInit.migrate(context(0));material=await cryptoUtils.hashPassword(password);});
 beforeEach(async()=>{
   await dbInit.migrate(context(0));
-  for(const table of ['mail_delivery_event','webhook_delivery','webhook_config','oauth_authorization_code','attachments','star','email','send_request','account','user'])await env.db.prepare(`DELETE FROM ${table}`).run();
+  for(const table of ['mail_delivery_event','attachments','star','email','send_request','account','user'])await env.db.prepare(`DELETE FROM ${table}`).run();
   await markInstalled(env,['example.com','disabled.test'],[]);
   await env.db.prepare("UPDATE mail_delivery_config SET secret='',revision=0 WHERE id=1").run();
   admin=await identity('admin@example.com',true);member=await identity('member@example.com');cookie=await login('admin@example.com');memberCookie=await login('member@example.com');

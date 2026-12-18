@@ -4,7 +4,6 @@ import { attConst, emailConst, isDel, settingConst } from '../const/entity-const
 import { and, desc, eq, gt, inArray, lt, count, asc, ne, or, like, sql } from 'drizzle-orm';
 import { star } from '../entity/star';
 import settingService from './setting-service';
-import webhookService from './webhook-service';
 import accountService from './account-service';
 import BizError from '../error/biz-error';
 import emailUtils from '../utils/email-utils';
@@ -304,7 +303,8 @@ const emailService = {
 
 	// 邮件发送
 	async send(c, rawParams, userId, internalOptions = {}) {
-		const saved = internalOptions.allowSavedAttachments ? splitSavedAttachments(rawParams.attachments) : null;
+		// Library references are accepted on every send path (Web, CLI, MCP).
+		const saved = splitSavedAttachments(rawParams.attachments);
 		const params = normalizeSendParams(saved ? { ...rawParams, attachments: saved.uploaded } : rawParams);
 		let { accountId, name, sendType, emailId, receiveEmail, cc, bcc, allRecipients, text, content, subject, attachments, requestId } = params;
 		const { resendTokens, r2Domain, send } = await settingService.query(c);
@@ -783,7 +783,7 @@ const emailService = {
 	},
 
 	async completeReceive(c, status, emailId) {
-		await webhookService.completeReceive(c, status, emailId);
+		await c.env.db.prepare('UPDATE email SET status=?, is_del=0 WHERE email_id=?').bind(status, emailId).run();
 		return orm(c).select().from(email).where(eq(email.emailId, emailId)).get();
 	},
 

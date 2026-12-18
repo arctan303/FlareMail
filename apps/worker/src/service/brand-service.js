@@ -58,8 +58,8 @@ const DEFAULTS = Object.freeze({
 });
 
 const DEFAULT_PWA_ICONS = Object.freeze([
-	Object.freeze({ src: '/mail-pwa-192.png', sizes: '192x192', type: 'image/png' }),
-	Object.freeze({ src: '/mail-pwa-512.png', sizes: '512x512', type: 'image/png' }),
+	Object.freeze({ src: '/favicon-192.png', sizes: '192x192', type: 'image/png' }),
+	Object.freeze({ src: '/favicon-512.png', sizes: '512x512', type: 'image/png' }),
 ]);
 
 const LOGIN_LIMITS = Object.freeze({
@@ -280,7 +280,7 @@ const brandService = {
 			title: brand.title,
 			autoRefresh: settingRow.autoRefresh,
 			send: settingRow.send,
-			siteKey: runtime.turnstile.siteKey || null,
+			siteKey: runtime.turnstile.enabled ? runtime.turnstile.siteKey || null : null,
 			domainList,
 			loginDomain: settingRow.loginDomain,
 			siteDescription: brand.siteDescription,
@@ -307,6 +307,8 @@ const brandService = {
 			short_name: brand.title,
 			description: brand.siteDescription,
 			display: 'standalone',
+			theme_color: '#18181b',
+			background_color: '#ffffff',
 			icons: brand.manifestIcons,
 		};
 	},

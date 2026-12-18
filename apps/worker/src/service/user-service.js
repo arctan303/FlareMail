@@ -106,7 +106,6 @@ const userService = {
 		const tokenStatements = await cliTokenService.revokeAllStatements(c, [userId]);
 		await c.env.db.batch([
 			c.env.db.prepare("UPDATE user SET password = ?, salt = ?, cli_token = '' WHERE user_id = ?").bind(hash, salt, userId),
-			c.env.db.prepare('DELETE FROM oauth_authorization_code WHERE user_id = ? AND used_at IS NULL').bind(userId),
 			...tokenStatements,
 		]);
 		await sessionService.revokeAll(c, userId);
@@ -117,9 +116,6 @@ const userService = {
 		const [updated] = await c.env.db.batch([
 			c.env.db.prepare('UPDATE user SET password = ?, salt = ? WHERE user_id = ? AND password = ? AND salt = ? RETURNING password')
 				.bind(hash, salt, userId, previousHash, previousSalt),
-			c.env.db.prepare(`DELETE FROM oauth_authorization_code WHERE user_id = ? AND used_at IS NULL
-				AND EXISTS (SELECT 1 FROM user WHERE user_id = ? AND password = ? AND salt = ?)`)
-				.bind(userId, userId, hash, salt),
 		]);
 		return updated.results?.[0]?.password || null;
 	},

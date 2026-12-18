@@ -31,7 +31,7 @@ test('both prompts describe token scopes, 403 handling and the unread toggle', (
   const en = buildCliAgentPrompt('en', { token: '<TOKEN>' })
   const zh = buildCliAgentPrompt('zh', { token: '<TOKEN>' })
   for (const prompt of [en, zh]) {
-    for (const scope of ['mail:read', 'mail:send', 'mail:modify', 'webhook:manage']) {
+    for (const scope of ['mail:read', 'mail:send', 'mail:modify']) {
       assert.ok(prompt.includes(scope), scope)
     }
     assert.match(prompt, /403/)
@@ -46,7 +46,7 @@ test('both prompts cover the mailbox overview, filters and MCP endpoint', () => 
   const en = buildCliAgentPrompt('en', vars)
   const zh = buildCliAgentPrompt('zh', vars)
   for (const prompt of [en, zh]) {
-    for (const term of ['/cli/overview', 'defaultSendAccountId', 'hasAtt', 'https://mail.example.com/api/mcp', 'mailbox_overview', 'mark_email_read', '-32003']) {
+    for (const term of ['/cli/overview', 'defaultSendAccountId', 'hasAtt', 'https://mail.example.com/api/mcp', 'mailbox_overview', 'mark_email_read', '-32003', '/cli/attachments', 'attachmentId', 'upload_attachment', 'delete_email', 'download_attachment', 'html']) {
       assert.ok(prompt.includes(term), term)
     }
     assert.ok(!prompt.includes('/api/api/mcp'))

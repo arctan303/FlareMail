@@ -7,7 +7,6 @@
         </div>
         <div>
           <h3 class="card-title arc-serif-title">{{ $t('sysCoreTitle') }}</h3>
-          <p class="card-desc">{{ $t('sysCoreDesc') }}</p>
         </div>
       </div>
     </div>
@@ -17,7 +16,6 @@
         <div class="switch-item">
           <div class="switch-meta">
             <span class="switch-title">{{ $t('sysReceiveTitle') }}</span>
-            <span class="switch-desc">{{ $t('sysReceiveDesc') }}</span>
           </div>
           <el-switch v-model="form.receive" :active-value="0" :inactive-value="1" />
         </div>
@@ -25,7 +23,6 @@
         <div class="switch-item">
           <div class="switch-meta">
             <span class="switch-title">{{ $t('sysSendTitle') }}</span>
-            <span class="switch-desc">{{ $t('sysSendDesc') }}</span>
           </div>
           <el-switch v-model="form.send" :active-value="0" :inactive-value="1" />
         </div>
@@ -33,7 +30,6 @@
         <div class="switch-item">
           <div class="switch-meta">
             <span class="switch-title">{{ $t('sysLoginDomainTitle') }}</span>
-            <span class="switch-desc">{{ $t('sysLoginDomainDesc') }}</span>
           </div>
           <el-switch v-model="form.loginDomain" :active-value="0" :inactive-value="1" />
         </div>
@@ -44,6 +40,8 @@
           <label class="field-label">{{ $t('sysR2DomainLabel') }}</label>
           <el-input
             v-model="form.r2Domain"
+            name="r2-public-domain"
+            autocomplete="off"
             :placeholder="$t('sysR2DomainPlaceholder')"
             class="field-input input-standard"
           />

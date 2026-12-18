@@ -147,7 +147,7 @@ describe('local Workers test environment', () => {
 describe('security regression coverage', () => {
 	let attachmentOwnerId;
 	let attachmentOwnerCookie;
-	it('bounds anonymous login and OAuth token bodies before parsing', async () => {
+	it('bounds anonymous login and delivery callback bodies before parsing', async () => {
 		const oversizedLogin = await api('/api/login', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:8787' },
@@ -156,13 +156,13 @@ describe('security regression coverage', () => {
 		expect(oversizedLogin.status).toBe(413);
 		expect((await oversizedLogin.json()).message).toMatch(/too large/i);
 
-		const oversizedToken = await api('/oauth/token', {
+		const oversizedDelivery = await api('/api/delivery/resend', {
 			method: 'POST',
-			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-			body: `client_id=main&client_secret=${'x'.repeat(17 * 1024)}`,
-		}, { ...env, OAUTH_TOKEN_RATE_LIMITER: { limit: async () => ({ success: true }) } });
-		expect(oversizedToken.status).toBe(400);
-		expect((await oversizedToken.json()).message).toBe('invalid_request');
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ secret: 'x'.repeat(70 * 1024) }),
+		}, { ...env, EMAIL_RATE_LIMITER: { limit: async () => ({ success: true }) } });
+		expect(oversizedDelivery.status).toBe(413);
+		expect((await oversizedDelivery.json()).message).toMatch(/too large/i);
 	});
 
 	it('does not grant credentialed CORS access to untrusted origins', async () => {

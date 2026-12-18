@@ -52,7 +52,7 @@ R2 为可选项，默认使用现有 KV 对象存储路径；如需 R2，建议�
 
 ## 绑定网页域名（可选）
 
-在 Cloudflare 打开该 Worker → Settings → Domains & Routes，添加 Custom Domain，例如 mail.example.com。该域名需属于你账号内的 Cloudflare DNS 区域。绑定后从新地址登录；Google 回调或 OAuth issuer 如已配置，也需要同步更新。[官方步骤](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
+在 Cloudflare 打开该 Worker → Settings → Domains & Routes，添加 Custom Domain，例如 mail.example.com。该域名需属于你账号内的 Cloudflare DNS 区域。绑定后从新地址登录；Google 回调如已配置，也需要同步更新。[官方步骤](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
 
 网页域名绑定不会代替邮箱域名的收发信配置。完成后可继续[管理员配置](/docs/zh/administration)添加成员、配置品牌和可选登录方式。
 

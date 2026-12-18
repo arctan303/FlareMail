@@ -5,7 +5,7 @@ import settingService from '../service/setting-service';
 import { isAdmin } from '../security/admin-identity';
 import recentAuthService from '../service/recent-auth-service';
 import confirmationPolicyService from '../service/confirmation-policy-service';
-import { readLimitedJsonObject, requireSameOriginRead, requireSameOrigin } from '../service/oauth-provider-config-service';
+import { readLimitedJsonObject, requireSameOriginRead, requireSameOrigin } from '../utils/request-guard';
 
 app.get('/setting/confirmation', async c => {
 	c.header('Cache-Control', 'no-store');

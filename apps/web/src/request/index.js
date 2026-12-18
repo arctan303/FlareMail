@@ -229,18 +229,6 @@ export function brandAssetUpload(formData, config = {}) {
     return http.post('/setting/brand-assets', formData, config);
 }
 
-export function oauthProviderConfig() {
-    return http.get('/setting/oauth-provider');
-}
-
-export function oauthProviderSetEnabled(enabled, revision) {
-    return http.put('/setting/oauth-provider/enabled', { enabled, revision });
-}
-
-export function oauthProviderSetClients(revision, clients) {
-    return http.put('/setting/oauth-provider/clients', { revision, clients });
-}
-
 export function upgradeDatabase() {
     return http.post('/admin/upgrade');
 }
@@ -278,10 +266,6 @@ export function runtimeConfigSet(config) {
     return http.put('/setting/runtime', config);
 }
 
-export function revealOauthSecret(password) {
-    return http.post('/setting/runtime/oauth-secret', { password }, { noMsg: true });
-}
-
 
 // Star APIs
 export function starAdd(emailId) {
@@ -298,15 +282,15 @@ export function starList(emailId, size, keyword, offset, accountId, view) {
 
 // Unmatched APIs
 export function unmatchedList(page, size) {
-    return http.get('/unmatched/list', { params: { page, size } });
+    return http.get('/unmatched/list', { params: { page, size }, noMsg: true });
 }
 
 export function unmatchedDetail(emailId) {
-    return http.get('/unmatched/detail', { params: { emailId } });
+    return http.get('/unmatched/detail', { params: { emailId }, noMsg: true });
 }
 
 export function unmatchedDelete(emailId) {
-    return http.delete('/unmatched/delete', { params: { emailId } });
+    return http.delete('/unmatched/delete', { params: { emailId }, noMsg: true });
 }
 
 export function unmatchedGetPolicy() {

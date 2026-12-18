@@ -16,8 +16,6 @@ const APPLICATION_TABLES = [
 	'cli_token',
 	'mail_delivery_config',
 	'mail_delivery_event',
-	'webhook_config',
-	'webhook_delivery',
 	'account',
 	'attachments',
 	'contact',
@@ -42,8 +40,6 @@ const APPLICATION_TABLES = [
 const USER_OWNED_TABLES = [
 	'cli_token',
 	'mail_delivery_event',
-	'webhook_config',
-	'webhook_delivery',
 	'account',
 	'attachments',
 	'contact',
@@ -58,8 +54,6 @@ const BOOTSTRAP_SCHEMA_TABLES = [
 	'cli_token',
 	'mail_delivery_event',
 	'mail_delivery_config',
-	'webhook_delivery',
-	'webhook_config',
 	'account',
 	'attachments',
 	'contact',
@@ -69,7 +63,6 @@ const BOOTSTRAP_SCHEMA_TABLES = [
 	'managed_domain',
 	'object_delete_queue',
 	'oauth',
-	'oauth_authorization_code',
 	'session_revocation',
 	'perm',
 	'reg_key',
@@ -152,10 +145,12 @@ const dbInit = {
 		const v328Applied = await migrations.v3_28Applied(c);
 		const v329Applied = await migrations.v3_29Applied(c);
 		const v330Applied = await migrations.v3_30Applied(c);
+		const v331Applied = await migrations.v3_31Applied(c);
+		const v332Applied = await migrations.v3_32Applied(c);
 		const legacyModernApplied = v308Applied && v309Applied && v310Applied && v311Applied
 			&& v312Applied && v314Applied && v315Applied && v316Applied && v317Applied && v318Applied;
 
-		if (legacyModernApplied && v319Applied && v320Applied && v321Applied && v322Applied && v323Applied && v324Applied && v325Applied && v326Applied && v327Applied && v328Applied && v329Applied && v330Applied) {
+		if (legacyModernApplied && v319Applied && v320Applied && v321Applied && v322Applied && v323Applied && v324Applied && v325Applied && v326Applied && v327Applied && v328Applied && v329Applied && v330Applied && v331Applied && v332Applied) {
 			await settingService.refresh(c);
 			return;
 		}
@@ -186,6 +181,8 @@ const dbInit = {
 			if (!v328Applied) await migrations.v3_28DB(c);
 			if (!v329Applied) await migrations.v3_29DB(c);
 			if (!v330Applied) await migrations.v3_30DB(c);
+			if (!v331Applied) await migrations.v3_31DB(c);
+			if (!v332Applied) await migrations.v3_32DB(c);
 			await settingService.refresh(c);
 			return;
 		}
@@ -234,6 +231,8 @@ const dbInit = {
 		await migrations.v3_28DB(c);
 		await migrations.v3_29DB(c);
 		await migrations.v3_30DB(c);
+		await migrations.v3_31DB(c);
+		await migrations.v3_32DB(c);
 
 		await settingService.refresh(c);
 	},
@@ -330,20 +329,24 @@ const dbInit = {
 			this.v3_28Applied(c),
 			this.v3_29Applied(c),
 			this.v3_30Applied(c),
+			this.v3_31Applied(c),
+			this.v3_32Applied(c),
 		]);
 
 		return {
 			current: applied.every(Boolean),
 			// Validate every supported core migration, not just MAX(version).
-			compatible: applied.slice(0, -8).every(Boolean)
-				&& (applied.at(-8) || await isConfirmationUpgradePending(c))
-				&& (applied.at(-7) || await isMailProviderUpgradePending(c))
-				&& (applied.at(-6) || await this.v3_25UpgradePending(c))
-				&& (applied.at(-5) || await this.v3_26UpgradePending(c))
-				&& (applied.at(-4) || await this.v3_27UpgradePending(c))
-				&& (applied.at(-3) || await this.v3_28UpgradePending(c))
-				&& (applied.at(-2) || await this.v3_29UpgradePending(c))
-				&& (applied.at(-1) || await this.v3_30UpgradePending(c)),
+			compatible: applied.slice(0, -10).every(Boolean)
+				&& (applied.at(-10) || await isConfirmationUpgradePending(c))
+				&& (applied.at(-9) || await isMailProviderUpgradePending(c))
+				&& (applied.at(-8) || await this.v3_25UpgradePending(c))
+				&& (applied.at(-7) || await this.v3_26UpgradePending(c))
+				&& (applied.at(-6) || await this.v3_27UpgradePending(c))
+				&& (applied.at(-5) || await this.v3_28UpgradePending(c))
+				&& (applied.at(-4) || await this.v3_29UpgradePending(c))
+				&& (applied.at(-3) || await this.v3_30UpgradePending(c))
+				&& (applied.at(-2) || await this.v3_31UpgradePending(c))
+				&& (applied.at(-1) || await this.v3_32UpgradePending(c)),
 			upgradeSupported: true
 		};
 	},
@@ -367,7 +370,9 @@ const dbInit = {
 			|| message.includes('reply-to migration requires manual recovery')
 			|| message.includes('session epoch migration requires manual recovery')
 			|| message.includes('webhook migration requires manual recovery')
-			|| message.includes('cli token migration requires manual recovery');
+			|| message.includes('cli token migration requires manual recovery')
+			|| message.includes('dormant schema retirement migration requires manual recovery')
+			|| message.includes('turnstile settings migration requires manual recovery');
 	},
 
 	async findApplicationTable(c) {

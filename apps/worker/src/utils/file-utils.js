@@ -18,7 +18,9 @@ const fileUtils = {
 		const hash = await this.getBuffHash(buff);
 		const unique = crypto.randomUUID().replace(/-/g, '');
 		const extension = this.getExtFileName(filename);
-		return `${hash}-${unique}${/^\.[a-z0-9]+$/i.test(extension) ? extension : ''}`;
+		// Keep keys addressable by attachmentIdFromKey (dot + up to 16 chars).
+		const safeExtension = /^\.[a-z0-9]+$/i.test(extension) ? extension.slice(0, 17) : '';
+		return `${hash}-${unique}${safeExtension}`;
 	},
 
 	base64ToDataStr(base64) {
@@ -68,6 +70,16 @@ const fileUtils = {
 
 		const filename = `${customFilename || `${type}_${Date.now()}`}.${ext}`;
 		return new File([blob], filename, { type: mimeType });
+	},
+
+	uint8ArrayToBase64(bytes) {
+		let binary = '';
+		const chunk = 0x8000;
+		for (let offset = 0; offset < bytes.length; offset += chunk) {
+			const slice = bytes.subarray(offset, offset + chunk);
+			for (let i = 0; i < slice.length; i++) binary += String.fromCharCode(slice[i]);
+		}
+		return btoa(binary);
 	}
 };
 

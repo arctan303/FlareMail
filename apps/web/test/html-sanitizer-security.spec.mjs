@@ -19,9 +19,9 @@ function reader(html, options) {
 
 test('reader only exempts real private attachments after URL and key normalization', () => {
   for (const source of [
-    '/api/attachment/attachments/../../../oauth/authorize',
+    '/api/attachment/attachments/../../../admin/domains',
     '/api/attachment/attachments/%2e%2e/%2e%2e/login/oauth/start',
-    '/api/attachment/attachments/%2F..%2Foauth/authorize',
+    '/api/attachment/attachments/%2F..%2Fadmin/domains',
     '/api/attachment/attachments/%5c..%5clogin/oauth/start',
     '/api/attachment/attachments/%00bad.png',
     '/api/attachment/attachments/%zz',

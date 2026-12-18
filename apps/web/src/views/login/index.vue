@@ -123,7 +123,6 @@ import {setAuthenticatedSession} from '@/utils/session-state.js'
 import {clearSetupSession, getSetupSession, hasSetupSession, setSetupSession} from '@/utils/setup-session.js'
 import {resolveSetupFailure} from '@/utils/setup-recovery.js'
 import {invalidateUserScopedStateAcrossTabs} from '@/utils/sensitive-state.js'
-import {safeAuthorizationReturn} from '@/utils/oauth-return.js'
 import {ElMessage} from 'element-plus'
 import {normalizeBrand, applyBrandToDocument} from '@/utils/brand.js'
 import LoginHero from '@/components/login-hero/index.vue'
@@ -230,10 +229,7 @@ onMounted(async () => {
 })
 
 function startGoogleLogin() {
-	const target = new URL('/login/oauth/start', window.location.origin)
-	const returnTo = safeAuthorizationReturn(route.query?.redirect, window.location.origin)
-	if (returnTo) target.searchParams.set('return_to', returnTo)
-	window.location.href = target.toString()
+	window.location.href = new URL('/login/oauth/start', window.location.origin).toString()
 }
 
 function openSelect() {
@@ -386,11 +382,6 @@ async function submit(emailOverride) {
     permsToRouter(user.permKeys).forEach(routeData => router.addRoute('layout', routeData))
     await refreshWebsiteConfig()
 
-    const oauthReturn = safeAuthorizationReturn(route.query?.redirect, window.location.origin)
-    if (oauthReturn) {
-      window.location.replace(oauthReturn)
-      return
-    }
     const redirectUrl = typeof route.query?.redirect === 'string' && route.query.redirect.startsWith('/') && !route.query.redirect.startsWith('//')
       ? route.query.redirect
       : '/inbox'

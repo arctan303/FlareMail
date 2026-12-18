@@ -30,9 +30,6 @@ export const setting = sqliteTable('setting', {
 	siteLogo: text('site_logo').default('').notNull(),
 	siteFavicon: text('site_favicon').default('').notNull(),
 	sitePwaIcons: text('site_pwa_icons').default('{}').notNull(),
-	loginCopy: text('login_copy').default('{}').notNull(),
-	oauthProviderEnabled: integer('oauth_provider_enabled').default(0).notNull(),
-	oauthProviderRevision: integer('oauth_provider_revision').default(0).notNull(),
-	oauthProviderClients: text('oauth_provider_clients').default('[]').notNull()
+	loginCopy: text('login_copy').default('{}').notNull()
 });
 export default setting

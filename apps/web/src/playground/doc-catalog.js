@@ -18,7 +18,6 @@ export const DOC_GROUPS = [
     {zh:'使用与集成',en:'Usage & integrations',items:[
         {slug:'usage',zh:'日常使用',en:'Everyday use'},
         {slug:'cli',zh:'CLI / Agent',en:'CLI / Agent'},
-        {slug:'oauth',zh:'OAuth 接入',en:'OAuth integration'},
     ]},
     {zh:'维护与帮助',en:'Maintenance & help',items:[
         {slug:'updates',zh:'更新与恢复',en:'Updates & recovery'},

@@ -34,7 +34,7 @@ export function generatePublicDocs({shell, origin, readDocument}) {
     }
     const sitemap = metadataList.map(metadata => '<url><loc>' + escapeHtml(metadata.canonical) + '</loc>' + metadata.alternates.map(alternate => '<xhtml:link rel="alternate" hreflang="' + alternate.lang + '" href="' + escapeHtml(alternate.url) + '"/>').join('') + '</url>').join('\n');
     output.set('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' + sitemap + '\n</urlset>\n');
-    output.set('robots.txt', 'User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=no\nAllow: /docs/\nAllow: /assets/\nAllow: /mail-pwa-512.png\nAllow: /sitemap.xml\nDisallow: /\n\nSitemap: ' + origin + '/sitemap.xml\n');
+    output.set('robots.txt', 'User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=no\nAllow: /docs/\nAllow: /assets/\nAllow: /favicon-512.png\nAllow: /sitemap.xml\nDisallow: /\n\nSitemap: ' + origin + '/sitemap.xml\n');
     return output;
 }
 

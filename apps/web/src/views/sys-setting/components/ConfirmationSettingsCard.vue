@@ -1,50 +1,40 @@
 <template>
   <div class="setting-card arc-card" v-loading="loading">
-    <div class="card-header">
+    <div class="card-header" :class="{ 'is-compact': !baseline || !enabled }">
       <div class="header-left-group">
         <div class="header-icon"><Icon icon="solar:key-linear" width="20" height="20" /></div>
-        <div>
-          <h3 class="card-title arc-serif-title">{{ $t('sysConfirmTitle') }}</h3>
-          <p class="card-desc">{{ $t('sysConfirmDesc') }}</p>
-        </div>
+        <h3 class="card-title arc-serif-title">{{ $t('sysConfirmTitle') }}</h3>
       </div>
-      <div v-if="baseline" class="header-right-group">
-        <span :class="['status-pill', baseline.enabled ? 'ready' : 'missing']">{{ baseline.enabled ? $t('enabled') : $t('disabled') }}</span>
+      <el-switch
+        v-if="baseline"
+        v-model="enabled"
+        :aria-label="$t('sysConfirmTitle')"
+        :disabled="saving"
+      />
+    </div>
+    <div v-if="baseline && enabled" class="card-body">
+      <div class="field-item">
+        <label class="field-label" for="confirmation-duration">{{ $t('sysConfirmDurationLabel') }}</label>
+        <div class="duration-controls">
+          <el-input-number id="confirmation-duration" v-model="amount" :min="1" :max="10080 / unit" :precision="0" :disabled="saving" class="duration-number" />
+          <el-select v-model="unit" :aria-label="$t('sysConfirmUnitAria')" :disabled="saving" class="duration-select">
+            <el-option :label="$t('sysUnitMinutes')" :value="1" /><el-option :label="$t('sysUnitHours')" :value="60" /><el-option :label="$t('sysUnitDays')" :value="1440" />
+          </el-select>
+          <el-button size="small" :disabled="saving" @click="amount = 1; unit = 1440">{{ $t('sysConfirmSetDay') }}</el-button>
+          <el-button size="small" :disabled="saving" @click="amount = 30; unit = 1">{{ $t('sysConfirmSet30Min') }}</el-button>
+        </div>
+        <span class="field-hint">{{ $t('sysConfirmHint') }}</span>
       </div>
-    </div>
-    <div class="card-body">
-      <template v-if="baseline">
-        <div class="switch-item">
-          <div class="switch-meta">
-            <span class="switch-title">{{ $t('sysConfirmSwitch') }}</span>
-            <span class="switch-desc">{{ $t('sysConfirmSwitchDesc') }}</span>
-          </div>
-          <el-switch v-model="enabled" :aria-label="$t('sysConfirmSwitchAria')" :disabled="saving" />
-        </div>
 
-        <div class="field-item">
-          <label class="field-label" for="confirmation-duration">{{ $t('sysConfirmDurationLabel') }}</label>
-          <div class="duration-controls">
-            <el-input-number id="confirmation-duration" v-model="amount" :min="1" :max="10080 / unit" :precision="0" :disabled="saving" class="duration-number" />
-            <el-select v-model="unit" :aria-label="$t('sysConfirmUnitAria')" :disabled="saving" class="duration-select">
-              <el-option :label="$t('sysUnitMinutes')" :value="1" /><el-option :label="$t('sysUnitHours')" :value="60" /><el-option :label="$t('sysUnitDays')" :value="1440" />
-            </el-select>
-            <el-button size="small" :disabled="saving" @click="amount = 1; unit = 1440">{{ $t('sysConfirmSetDay') }}</el-button>
-            <el-button size="small" :disabled="saving" @click="amount = 30; unit = 1">{{ $t('sysConfirmSet30Min') }}</el-button>
-          </div>
-          <span class="field-hint">{{ $t('sysConfirmHint') }}</span>
+      <details class="help-details"><summary>{{ $t('sysConfirmScopeSummary') }}</summary>
+        <Icon icon="solar:shield-warning-linear" width="16" height="16" class="callout-icon" />
+        <div class="callout-content">
+          <p><strong>{{ $t('sysConfirmScopeTitle') }}</strong>{{ $t('sysConfirmScopeBody') }}</p>
+          <p>{{ $t('sysConfirmScopeDetail') }}</p>
         </div>
-
-        <details class="help-details"><summary>{{ $t('sysConfirmScopeSummary') }}</summary>
-          <Icon icon="solar:shield-warning-linear" width="16" height="16" class="callout-icon" />
-          <div class="callout-content">
-            <p><strong>{{ $t('sysConfirmScopeTitle') }}</strong>{{ $t('sysConfirmScopeBody') }}</p>
-            <p>{{ $t('sysConfirmScopeDetail') }}</p>
-          </div>
-        </details>
-      </template>
-      <p v-if="!baseline && error" class="field-error" role="alert">{{ error }} <el-button link @click="load">{{ $t('sysReload') }}</el-button></p>
+      </details>
     </div>
+    <p v-if="!baseline && error" class="field-error" role="alert">{{ error }} <el-button link @click="load">{{ $t('sysReload') }}</el-button></p>
     <SettingsSaveBar :dirty="Boolean(dirty)" :saving="saving" :disabled="!baseline || !valid" :error="error" :label="$t('sysConfirmSave')" @save="save" @reset="resetDraft" />
   </div>
 </template>
@@ -111,6 +101,10 @@ onMounted(load)
 
 <style scoped lang="scss">
 @use './card' as *;
+
+.card-header.is-compact {
+  padding-bottom: 20px;
+}
 
 .duration-controls {
   display: flex;

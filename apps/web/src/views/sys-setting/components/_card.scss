@@ -4,10 +4,11 @@
   border-radius:12px; box-shadow:none; overflow:hidden;
   container-type:inline-size;
 }
-.card-header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; padding:20px 24px 0; }
+.card-header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:20px 24px 0; }
 .header-left-group { display:flex; align-items:flex-start; gap:10px; min-width:0; }
 .header-icon { display:flex; align-items:center; justify-content:center; width:36px; height:36px; flex-shrink:0; border-radius:9px; color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,transparent); }
 .card-title { font-family:inherit; font-size:16px; font-weight:600; line-height:1.5; color:var(--text-strong); margin:0; }
+.header-left-group .card-title { margin-top:6px; }
 .card-desc { font-size:12px; line-height:1.6; color:var(--muted); margin:4px 0 0; overflow-wrap:anywhere; }
 .card-body { padding:20px 24px 24px; display:flex; flex-direction:column; gap:20px; min-width:0; }
 .field-item { display:flex; flex-direction:column; gap:7px; min-width:0; width:100%; max-width:600px; box-sizing:border-box; }

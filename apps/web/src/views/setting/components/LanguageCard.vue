@@ -7,7 +7,6 @@
         </div>
         <div>
           <h3 class="card-title arc-serif-title">{{ $t('language') }}</h3>
-          <p class="card-desc">{{ $t('languageDesc') }}</p>
         </div>
       </div>
     </div>
@@ -16,7 +15,6 @@
       <div class="setting-row">
         <div class="row-meta">
           <span class="row-label">{{ $t('language') }}</span>
-          <span class="row-hint">{{ $t('languageHint') }}</span>
         </div>
         <div class="row-action">
           <el-radio-group :model-value="current" :disabled="saving" @change="choose">
