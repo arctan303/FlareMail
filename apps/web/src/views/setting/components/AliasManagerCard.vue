@@ -35,6 +35,7 @@
           <el-button type="primary" :loading="defaultSenderSaving" :disabled="!defaultSenderId || defaultSenderLoading" @click="saveDefaultSender">{{ $t('save') }}</el-button>
           <el-button :disabled="defaultSenderLoading || defaultSenderSaving" @click="fetchDefaultSender">{{ $t('mailRecovery.refresh') }}</el-button>
         </div>
+        <p class="default-sender-hint">{{ $t('mailRecovery.defaultSenderDescription') }}</p>
         <p v-if="defaultSenderError" class="default-sender-error" role="alert">{{ defaultSenderError }}</p>
       </div>
 
@@ -83,6 +84,15 @@
           <el-table-column :label="$t('action')" min-width="160" align="right">
             <template #default="{ row, $index }">
               <div class="action-col">
+                <el-button
+                  size="small"
+                  type="primary"
+                  link
+                  class="action-link"
+                  @click="openSignatureDialog(row)"
+                >
+                  {{ $t('signature.editBtn') }}
+                </el-button>
                 <span v-if="isPrimary(row)" class="default-badge">{{ $t('primaryMailbox') }}</span>
                 <template v-else>
                   <el-button
@@ -95,16 +105,6 @@
                     @click="promoteToPrimary(row)"
                   >
                     {{ $t('setAsPrimary') }}
-                  </el-button>
-
-                  <el-button
-                    size="small"
-                    type="primary"
-                    link
-                    class="action-link"
-                    @click="pinAccount(row, $index)"
-                  >
-                    {{ $t('pin') }}
                   </el-button>
 
                   <el-popconfirm
@@ -146,6 +146,22 @@
         </section>
       </div>
     </div>
+
+    <el-dialog v-model="signatureVisible" :title="$t('signature.dialogTitle', { email: signatureTarget?.email || '' })" width="min(520px, 92vw)">
+      <el-input
+        v-model="signatureDraft"
+        type="textarea"
+        :rows="5"
+        :maxlength="2000"
+        show-word-limit
+        :placeholder="$t('signature.placeholder')"
+      />
+      <p class="field-hint" style="margin-top: 8px;">{{ $t('signature.hint') }}</p>
+      <template #footer>
+        <el-button @click="signatureVisible = false">{{ $t('cancel') }}</el-button>
+        <el-button type="primary" :loading="signatureSaving" @click="saveSignature">{{ $t('save') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -153,7 +169,7 @@
 import { reactive, ref, computed, watch, onMounted } from 'vue'
 import { Icon } from "@iconify/vue"
 import { useUserStore } from "@/store/user.js"
-import { accountAdd, accountList, accountSetName, accountDelete, accountSetAsTop, accountGetDefaultSend, accountSetDefaultSend } from "@/request/account.js"
+import { accountAdd, accountList, accountSetName, accountDelete, accountSetAsTop, accountGetDefaultSend, accountSetDefaultSend, accountSetSignature } from "@/request/account.js"
 import { migratePrimaryEmail } from "@/request/setting.js"
 import { isEmail } from "@/utils/verify-utils.js"
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -305,6 +321,35 @@ onMounted(() => {
   fetchAccounts()
   fetchDefaultSender()
 })
+
+const signatureVisible = ref(false)
+const signatureSaving = ref(false)
+const signatureTarget = ref(null)
+const signatureDraft = ref('')
+
+function openSignatureDialog(row) {
+  signatureTarget.value = row
+  signatureDraft.value = String(row.signature || '')
+  signatureVisible.value = true
+}
+
+async function saveSignature() {
+  if (!signatureTarget.value || signatureSaving.value) return
+  signatureSaving.value = true
+  try {
+    const res = await accountSetSignature(signatureTarget.value.accountId, signatureDraft.value)
+    const nextSig = res?.signature ?? signatureDraft.value
+    signatureTarget.value.signature = nextSig
+    const matched = accounts.value.find(item => item.accountId === signatureTarget.value.accountId)
+    if (matched) matched.signature = nextSig
+    signatureVisible.value = false
+    ElMessage({ message: t('signature.savedMsg'), type: 'success', plain: true })
+  } catch (err) {
+    ElMessage({ message: err?.message || t('saveFailedMsg'), type: 'error', plain: true })
+  } finally {
+    signatureSaving.value = false
+  }
+}
 
 function startEdit(row) {
   editingId.value = row.accountId

@@ -139,6 +139,7 @@
 
           <!-- 右侧失效/状态提示 -->
           <div class="bottom-right-group">
+            <span v-if="autoSavedTime" class="autosave-hint">{{ $t('autoSavedAt', { time: autoSavedTime }) }}</span>
             <div v-if="isDraftAccountInvalid" class="account-invalid-tip">
               {{ $t('senderMailboxInvalid') }}
             </div>
@@ -1095,12 +1096,108 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  clearTimeout(autoSaveTimer);
   window.removeEventListener('keydown', handleKeyDown);
   window.removeEventListener('beforeunload', handleBeforeUnload);
   if (unregisterRouterGuard) {
     unregisterRouterGuard();
   }
 });
+
+const autoSavedTime = ref('');
+let autoSaveTimer = null;
+
+function hasDraftContent() {
+  return Boolean(form.subject || form.content || form.receiveEmail.length || form.cc.length || form.bcc.length || form.attachments?.length);
+}
+
+function formatAutoSaveClock() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
+async function runSilentAutoSave() {
+  if (!show.value || savingDraft.value || sendActivity.isActive()) return;
+  if (!hasDraftContent()) return;
+  if (form.sendType === 'reply' || form.sendType === 'forward') {
+    if (form.content === backReply.content &&
+        form.subject === backReply.subject &&
+        form.receiveEmail.toString() === backReply.receiveEmail.toString() &&
+        form.cc.toString() === backReply.cc.toString() &&
+        form.bcc.toString() === backReply.bcc.toString() &&
+        !form.attachments?.length) {
+      return;
+    }
+  }
+  const owner = normalizeDraftUserId(userStore.user.userId);
+  const database = db.value;
+  if (!owner || !database?.userId) return;
+  if (!sendActivity.tryBeginPersistence()) return;
+  try {
+    syncEditorState();
+    const saved = await persistPendingSendDraft(database, {
+      ...toRaw(form),
+      sendAccountId: form.accountId,
+      receiveEmail: [...form.receiveEmail],
+      cc: [...form.cc],
+      bcc: [...form.bcc],
+      attachments: form.attachments?.map(att => ({ ...att })) || [],
+    }, { userId: owner });
+    if (database !== db.value) return;
+    form.draftId = saved.draftId;
+    autoSavedTime.value = formatAutoSaveClock();
+    draftStore.refreshList++;
+  } catch (error) {
+    console.warn('Silent draft auto-save failed:', error);
+  } finally {
+    sendActivity.endPersistence();
+  }
+}
+
+function escapeSignatureHtml(text) {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/\r?\n/g, '<br>');
+}
+
+function maybeAppendAccountSignature(accountId) {
+  if (!show.value || form.draftId) return;
+  const account = accountOptions.value.find(item => String(item.accountId) === String(accountId));
+  const sig = String(account?.signature || '').trim();
+  if (!sig) return;
+  const current = String(form.content || '');
+  if (current.includes('data-fm-signature')) return;
+  const block = `<p><br></p><div data-fm-signature="1" style="color:var(--muted,#64748b);font-size:13px;border-top:1px solid #e2e8f0;padding-top:8px;margin-top:12px;">${escapeSignatureHtml(sig)}</div>`;
+  const next = current ? `${current}${block}` : block;
+  form.content = next;
+  editorRef.value?.setContent?.(next);
+}
+
+watch(
+  () => [show.value, form.accountId],
+  ([visible, accountId], [prevVisible, prevAccountId] = []) => {
+    if (!visible || !accountId) return;
+    if (!prevVisible || accountId !== prevAccountId) {
+      maybeAppendAccountSignature(accountId);
+    }
+  }
+);
+
+watch(
+  () => [show.value, form.subject, form.content, form.receiveEmail.length, form.cc.length, form.bcc.length, form.attachments?.length],
+  () => {
+    clearTimeout(autoSaveTimer);
+    if (!show.value) {
+      autoSavedTime.value = '';
+      return;
+    }
+    if (!hasDraftContent()) return;
+    autoSaveTimer = setTimeout(runSilentAutoSave, 4000);
+  }
+);
 
 async function close() {
   if (sendActivity.isActive()) return;
@@ -1247,5 +1344,11 @@ async function saveDraft() {
   padding: 4px 20px;
   color: var(--muted);
   font-size: 12px;
+}
+
+.autosave-hint {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
 }
 </style>

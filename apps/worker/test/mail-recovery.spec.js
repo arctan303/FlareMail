@@ -13,7 +13,7 @@ import { markInstalled } from './installed-instance';
 import KvConst from '../src/const/kv-const';
 
 const password = 'mail-recovery-fixture-password';
-const runtime = { ...env, LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) } };
+const runtime = { ...env, AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) } };
 const context = (userId, hash = 'fixture-session') => { const values = new Map([['session', { hash }], ['user', { userId }]]); return { env: runtime, get: key => values.get(key), set: (key, value) => values.set(key, value) }; };
 async function request(path, { method = 'GET', cookie, body, origin = 'http://localhost' } = {}) {
   const execution = createExecutionContext();
@@ -153,15 +153,15 @@ describe.sequential('mail Trash and independent alias recovery', () => {
     } finally { await env.db.prepare('DROP TRIGGER reject_recovery_delete').run(); }
   });
 
-  it('expires after 30 days and cleans at most 90 records per run without touching SAVING or live mail', async () => {
+  it('expires after 30 days and cleans expired records in batches without touching SAVING or live mail', async () => {
     const recent = await mail(member, { age: '-29 days' }), saving = await mail(member, { status: 6 }), live = await mail(member, { deleted: false });
     const expired = [];
     for (let i = 0; i < 92; i++) expired.push(await mail(member, { age: '-31 days' }));
     expect((await service.list(context(), {}, member.userId)).list.map(row => row.emailId)).toEqual([recent]);
     await expect(service.restore(context(), { emailIds: [expired[0]] }, member.userId)).rejects.toMatchObject({ code: 409 });
     await expect(service.detail(context(), expired[0], member.userId)).rejects.toMatchObject({ code: 404 });
-    expect((await service.cleanup(context())).deletedCount).toBe(90);
-    expect((await service.cleanup(context())).deletedCount).toBe(2);
+    expect((await service.cleanup(context())).deletedCount).toBe(92);
+    expect((await service.cleanup(context())).deletedCount).toBe(0);
     for (const id of [recent, saving, live]) expect(await env.db.prepare('SELECT email_id FROM email WHERE email_id=?').bind(id).first()).not.toBeNull();
   });
 
@@ -222,12 +222,12 @@ describe.sequential('mail Trash and independent alias recovery', () => {
     expect((await request('/mail-recovery/list')).status).toBe(401);
     expect((await request('/mail-recovery/purge', { cookie, method: 'POST', origin: 'https://outside.test', body: { emailIds: [id] } })).status).toBe(403);
     expect((await request('/mail-recovery/restore', { cookie, method: 'POST', body: { emailIds: [id], padding: 'x'.repeat(9000) } })).status).toBe(413);
-    await env.db.prepare('DELETE FROM schema_migrations WHERE version=329').run();
+    await env.db.prepare('DELETE FROM schema_migrations WHERE version >= 329').run();
     try {
       expect((await request('/mail-recovery/list', { cookie })).status).toBe(503);
       expect(await service.cleanup(context())).toMatchObject({ deletedCount: 0, upgradeRequired: true });
       expect((await service.aliases(context(), {}, member.userId)).total).toBe(0);
-    } finally { await env.db.prepare('INSERT INTO schema_migrations(version) VALUES (329)').run(); }
+    } finally { await env.db.prepare('INSERT INTO schema_migrations(version) VALUES (1200)').run(); }
   });
 
   it('sets only an owned enabled default sender and falls back safely after deleting or disabling it', async () => {

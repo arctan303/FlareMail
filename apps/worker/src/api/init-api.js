@@ -16,7 +16,7 @@ const MAX_SETUP_TOKEN_BODY_BYTES = 16 * 1024;
 const MAX_SETUP_BODY_BYTES = 64 * 1024;
 
 async function requireSetupStatusRateLimit(c) {
-	const binding = c.env.SETUP_STATUS_RATE_LIMITER;
+	const binding = c.env.AUTH_RATE_LIMITER;
 	if (!binding || typeof binding.limit !== 'function') {
 		throw new BizError('Setup status rate limiter is not configured.', 503);
 	}
@@ -27,7 +27,7 @@ async function requireSetupStatusRateLimit(c) {
 		.slice(0, 120);
 	let attempt;
 	try {
-		attempt = await binding.limit({ key: `ip:${ip}` });
+		attempt = await binding.limit({ key: `setup-status:ip:${ip}` });
 	} catch {
 		throw new BizError('Setup status rate limiter is unavailable.', 503);
 	}
@@ -63,7 +63,7 @@ app.get('/setup/status', async (c) => {
 
 app.post('/setup/verify', async (c) => {
 	requireSameOrigin(c);
-	await securityService.rateLimit(c, 'SETUP_RATE_LIMITER', 'setup', 3);
+	await securityService.rateLimit(c, 'AUTH_RATE_LIMITER', 'setup', 3);
 	c.header('Cache-Control', 'no-store');
 	const setupToken = await readSetupToken(c);
 	await setupSessionService.verifySecret(c, setupToken);
@@ -76,7 +76,7 @@ app.post('/setup/verify', async (c) => {
 
 app.post('/setup', async (c) => {
 	requireSameOrigin(c);
-	await securityService.rateLimit(c, 'SETUP_RATE_LIMITER', 'setup', 3);
+	await securityService.rateLimit(c, 'AUTH_RATE_LIMITER', 'setup', 3);
 	c.header('Cache-Control', 'no-store');
 	const params = await readLimitedJson(c, MAX_SETUP_BODY_BYTES, {
 		tooLargeMessage: 'Setup request body is too large.',
@@ -87,7 +87,7 @@ app.post('/setup', async (c) => {
 
 app.post('/setup/upgrade', async (c) => {
 	requireSameOrigin(c);
-	await securityService.rateLimit(c, 'SETUP_RATE_LIMITER', 'setup', 3);
+	await securityService.rateLimit(c, 'AUTH_RATE_LIMITER', 'setup', 3);
 	c.header('Cache-Control', 'no-store');
 	await setupSessionService.verifySecret(c, await readSetupToken(c));
 	return c.json(result.ok(await dbInit.setupUpgrade(c)));

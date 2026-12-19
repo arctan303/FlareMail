@@ -105,7 +105,7 @@ const userService = {
 		const { salt, hash } = await cryptoUtils.hashPassword(password);
 		const tokenStatements = await cliTokenService.revokeAllStatements(c, [userId]);
 		await c.env.db.batch([
-			c.env.db.prepare("UPDATE user SET password = ?, salt = ?, cli_token = '' WHERE user_id = ?").bind(hash, salt, userId),
+			c.env.db.prepare("UPDATE user SET password = ?, salt = ? WHERE user_id = ?").bind(hash, salt, userId),
 			...tokenStatements,
 		]);
 		await sessionService.revokeAll(c, userId);
@@ -168,7 +168,7 @@ const userService = {
 		}
 		const epochSet = replacement ? ', session_epoch = session_epoch + 1, preserved_session_hash = ?' : '';
 		const epochGuard = columns.epoch ? ' AND session_epoch = ?'
-			: ' AND NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version = 326)';
+			: ' AND NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version >= 326)';
 		const keptGuard = preservedHash && initiatingEpoch < sessionEpoch(snapshot.sessionEpoch)
 			? ' AND preserved_session_hash = ?' : '';
 		const revokedGuard = columns.revocations && preservedHash
@@ -187,7 +187,7 @@ const userService = {
 		const columns = await sessionEpochColumns(c);
 		const tokenStatements = await cliTokenService.revokeAllStatements(c, [userId]);
 		await c.env.db.batch([
-			c.env.db.prepare(`UPDATE user SET google_sub = '', google_email = '', cli_token = ''
+			c.env.db.prepare(`UPDATE user SET google_sub = '', google_email = ''
 				${columns.epoch ? ', session_epoch = session_epoch + 1' : ''}
 				${columns.preserved ? ", preserved_session_hash = ''" : ''} WHERE user_id = ?`).bind(userId),
 			...tokenStatements,
@@ -198,8 +198,8 @@ const userService = {
 		await this.assertNotAdminTarget(c, userId);
 		const tokenStatements = await cliTokenService.revokeAllStatements(c, [userId]);
 		await c.env.db.batch([
-			c.env.db.prepare('UPDATE user SET is_del = ?, cli_token = ? WHERE user_id = ?')
-				.bind(isDel.DELETE, '', Number(userId)),
+			c.env.db.prepare('UPDATE user SET is_del = ? WHERE user_id = ?')
+				.bind(isDel.DELETE, Number(userId)),
 			...tokenStatements,
 		]);
 		await sessionService.revokeAll(c, userId);
@@ -616,14 +616,6 @@ const userService = {
 	async verifyCliToken(c, token) {
 		const record = await cliTokenService.verify(c, token);
 		return record?.user || null;
-	},
-
-	async genCliToken(c, userId) {
-		return await cliTokenService.rotate(c, userId);
-	},
-
-	async revokeCliToken(c, userId) {
-		await cliTokenService.revokeAll(c, userId);
 	}
 
 };

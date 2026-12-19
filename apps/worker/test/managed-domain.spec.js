@@ -39,7 +39,7 @@ async function login(email, password) {
 		method: 'POST',
 		headers: { Origin: 'http://localhost', 'Content-Type': 'application/json' },
 		body: JSON.stringify({ email, password }),
-	}, { ...env, LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) } });
+	}, { ...env, AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) } });
 	expect(response.status).toBe(200);
 	return response.headers.get('set-cookie').split(';')[0];
 }

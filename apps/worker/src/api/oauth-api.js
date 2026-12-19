@@ -15,7 +15,7 @@ function assertUser(c) {
 }
 
 app.get('/login/oauth/start', async (c) => {
-	await securityService.rateLimit(c, 'OAUTH_START_RATE_LIMITER', 'oauth_start', 10);
+	await securityService.rateLimit(c, 'AUTH_RATE_LIMITER', 'oauth_start', 10);
 	if (!(await oauthService.enabled(c))) {
 		throw new BizError('Google login is not configured', 404);
 	}
@@ -25,7 +25,7 @@ app.get('/login/oauth/start', async (c) => {
 });
 
 app.get('/login/oauth/callback', async (c) => {
-	await securityService.rateLimit(c, 'OAUTH_CALLBACK_RATE_LIMITER', 'oauth_callback', 10);
+	await securityService.rateLimit(c, 'AUTH_RATE_LIMITER', 'oauth_callback', 10);
 	if (!(await oauthService.enabled(c))) {
 		return c.redirect('/login');
 	}
@@ -54,7 +54,7 @@ app.get('/login/oauth/callback', async (c) => {
 });
 
 app.get('/oauth/bind/start', async (c) => {
-	await securityService.rateLimit(c, 'OAUTH_BIND_RATE_LIMITER', 'oauth_bind_start', 10);
+	await securityService.rateLimit(c, 'AUTH_RATE_LIMITER', 'oauth_bind_start', 10);
 	if (!(await oauthService.configured(c))) {
 		throw new BizError('Google login is not configured', 404);
 	}
@@ -75,7 +75,7 @@ app.get('/oauth/bind/start', async (c) => {
 });
 
 app.get('/oauth/bind/callback', async (c) => {
-	await securityService.rateLimit(c, 'OAUTH_BIND_RATE_LIMITER', 'oauth_bind_callback', 10);
+	await securityService.rateLimit(c, 'AUTH_RATE_LIMITER', 'oauth_bind_callback', 10);
 	if (!(await oauthService.configured(c))) {
 		return c.redirect('/settings');
 	}
@@ -111,7 +111,7 @@ app.get('/oauth/bind/callback', async (c) => {
 });
 
 app.post('/oauth/unbind', async (c) => {
-	await securityService.rateLimit(c, 'OAUTH_BIND_RATE_LIMITER', 'oauth_unbind', 10);
+	await securityService.rateLimit(c, 'AUTH_RATE_LIMITER', 'oauth_unbind', 10);
 	if (!(await oauthService.configured(c))) {
 		throw new BizError('Google login is not configured', 404);
 	}

@@ -2,8 +2,10 @@
   <section class="conversation" :aria-label="$t('conversation')">
     <header class="conversation-toolbar">
       <button type="button" class="conversation-tool" @click="$emit('back')"><Icon icon="solar:arrow-left-linear" width="20" />{{ $t('back') }}</button>
-      <span class="conversation-count">{{ $t('conversationCount', { count: messages.length }) }}</span>
-      <button type="button" class="conversation-tool" @click="toggleAll">{{ allExpanded ? $t('collapseAll') : $t('expandAll') }}</button>
+      <template v-if="messages.length > 1">
+        <span class="conversation-count">{{ $t('conversationCount', { count: messages.length }) }}</span>
+        <button type="button" class="conversation-tool" @click="toggleAll">{{ allExpanded ? $t('collapseAll') : $t('expandAll') }}</button>
+      </template>
     </header>
     <div class="conversation-scroll">
       <h1 class="conversation-subject">{{ conversationSubject(anchor.subject) || $t('noSubjectParens') }}</h1>
@@ -34,7 +36,7 @@
         </button>
         <div v-else class="expanded-message">
           <MailDetailPane :email="message" :del-type="delType" :show-star="showStar" :show-reply="showReply"
-            :show-unread="canManageUnread(message)" :auto-read="false" :is-embedded="false" conversation-item
+            :show-unread="canManageUnread(message)" :auto-read="false" :is-embedded="false" conversation-item :show-collapse="messages.length > 1"
             @collapse="collapse(message.emailId)"
             @delete-success="handleDelete" @star-change="$emit('star-change', $event)" @unread-change="handleUnreadChange" />
         </div>
@@ -47,7 +49,9 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Icon } from '@iconify/vue'
 import MailDetailPane from '@/components/mail-detail/index.vue'
-import { emailConversation, emailConversationRead } from '@/request/email.js'
+import { emailConversation, emailConversationRead, emailDelete } from '@/request/email.js'
+import { starAdd, starCancel } from '@/request/star.js'
+import { useUiStore } from '@/store/ui.js'
 import { useEmailStore } from '@/store/email.js'
 import { formatMailListTime } from '@/utils/mail-list-time.js'
 import { applyReadIdsToMessages, conversationAllowsUnread, conversationSnippet, conversationSubject, createConversationRequestGate, initialExpandedIds, mergeConversationMessages } from '@/utils/mail-conversation.js'
@@ -61,6 +65,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['back', 'delete-success', 'star-change', 'unread-change', 'thread-read'])
 const emailStore = useEmailStore()
+const uiStore = useUiStore()
 const messages = ref([]), expanded = ref(new Set()), loading = ref(false), loadingEarlier = ref(false), error = ref(''), readError = ref('')
 const nextCursor = ref(null), hasMore = ref(false), partial = ref(false)
 const readThroughEmailId = ref(null)
@@ -188,6 +193,34 @@ watch(() => props.anchor, () => {
   if (props.anchor?.emailId) loadInitial(false)
 }, { immediate: true })
 watch(() => emailStore.conversationRevision, () => loadInitial(true))
+
+const latestMessage = computed(() => messages.value.at(-1) || props.anchor)
+async function shortcutReply() {
+  if (props.showReply && latestMessage.value?.emailId) uiStore.writerRef?.openReply(latestMessage.value)
+}
+async function shortcutForward() {
+  if (props.showReply && latestMessage.value?.emailId) uiStore.writerRef?.openForward(latestMessage.value)
+}
+async function shortcutStar() {
+  const target = latestMessage.value
+  if (!props.showStar || !target?.emailId) return
+  const next = !target.isStar
+  try {
+    if (next) await starAdd(target.emailId)
+    else await starCancel(target.emailId)
+    target.isStar = next ? 1 : 0
+    emit('star-change', target)
+  } catch (err) { console.error(err) }
+}
+async function shortcutDelete() {
+  const target = latestMessage.value
+  if (!target?.emailId) return
+  try {
+    await emailDelete([target.emailId], props.delType)
+    handleDelete(target.emailId)
+  } catch (err) { console.error(err) }
+}
+defineExpose({ shortcutReply, shortcutForward, shortcutStar, shortcutDelete, latestMessage })
 </script>
 
 <style scoped lang="scss">

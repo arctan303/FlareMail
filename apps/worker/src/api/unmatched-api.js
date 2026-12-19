@@ -4,6 +4,9 @@ import result from '../model/result';
 import userContext from '../security/user-context';
 import { attachmentHeaders } from '../utils/attachment-response';
 import securityService from '../service/security-service';
+import BizError from '../error/biz-error';
+import { isAdmin } from '../security/admin-identity';
+import { requireSameOrigin } from '../utils/request-guard';
 
 app.get('/unmatched/list', async (c) => {
 	const res = await unmatchedService.list(c, c.req.query());
@@ -17,7 +20,7 @@ app.get('/unmatched/detail', async (c) => {
 });
 
 app.get('/unmatched/attachment', async (c) => {
-	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'unmatched-attachment', 60);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'unmatched-attachment', 60);
 	const attachment = await unmatchedService.getAttachment(c, c.req.query('emailId'), c.req.query('attachmentId'));
 	// Quarantined mail is untrusted: always download as opaque bytes.
 	return new Response(attachment.body, {
@@ -29,6 +32,15 @@ app.delete('/unmatched/delete', async (c) => {
 	const emailId = c.req.query('emailId');
 	await unmatchedService.delete(c, emailId);
 	return c.json(result.ok());
+});
+
+app.post('/unmatched/promote', async (c) => {
+	if (!isAdmin(c.get('user'))) throw new BizError('Administrator access required', 403);
+	requireSameOrigin(c);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'unmatched-promote', 30);
+	const body = await c.req.json();
+	const res = await unmatchedService.promote(c, body?.unmatchedId, userContext.getUserId(c));
+	return c.json(result.ok(res));
 });
 
 app.get('/unmatched/policy', async (c) => {

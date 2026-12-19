@@ -6,13 +6,14 @@ import { dbInit } from '../src/init/init';
 import { DOMAIN_TRIGGERS } from '../src/init/domain-schema';
 import cryptoUtils from '../src/utils/crypto-utils';
 import userService from '../src/service/user-service';
+import cliTokenService from '../src/service/cli-token-service';
 import sessionService from '../src/service/session-service';
 import oauthService from '../src/service/oauth-service';
 import { markInstalled } from './installed-instance';
 
 const PASSWORD = 'domain authentication race password';
 const runtime = { ...env,
-	LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+	AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 };
 function context() {
 	const values = new Map();
@@ -39,7 +40,7 @@ async function fixture({ googleSub = '' } = {}) {
 	const user = await env.db.prepare('INSERT INTO user(email,password,salt,google_sub) VALUES (?,?,?,?) RETURNING user_id AS userId')
 		.bind(email, material.hash, material.salt, googleSub).first();
 	await env.db.prepare('INSERT INTO account(email,user_id) VALUES (?,?)').bind(email, user.userId).run();
-	const token = await userService.genCliToken(context(), user.userId);
+	const token = (await cliTokenService.create({ env: runtime, get() {}, set() {} }, user.userId, { name: 'race', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
 	return { ...user, email, token, session: await login(email), migratedEmail: email.replace('@example.com', '@migrated.test') };
 }
 // Model the identity part of the administrator's atomic domain migration.
@@ -47,7 +48,7 @@ async function fixture({ googleSub = '' } = {}) {
 // tests inject that committed change at precise authentication await points.
 async function migrate(f, target = f.migratedEmail) {
 	await env.db.batch([
-		env.db.prepare(`UPDATE user SET email=?,session_epoch=session_epoch+1,preserved_session_hash='',cli_token=''
+		env.db.prepare(`UPDATE user SET email=?,session_epoch=session_epoch+1,preserved_session_hash=''
 			WHERE user_id=?`).bind(target, f.userId),
 		env.db.prepare('UPDATE account SET email=? WHERE user_id=? AND email IN (?,?)')
 			.bind(target, f.userId, f.email, f.migratedEmail),
@@ -55,8 +56,9 @@ async function migrate(f, target = f.migratedEmail) {
 	]);
 }
 async function genToken(session) {
-	return request('/api/my/genCliToken', { method: 'POST',
-		headers: { Cookie: session.cookie, Origin: 'https://mail.example.com' } });
+	return request('/api/my/cliTokens', { method: 'POST',
+		headers: { Cookie: session.cookie, Origin: 'https://mail.example.com', 'Content-Type': 'application/json' },
+		body: JSON.stringify({ name: 'race-issued', scopes: ['mail:read'] }) });
 }
 async function expectOldCredentialsRevoked(f) {
 	expect((await request('/api/my/loginUserInfo', { headers: { Cookie: f.session.cookie } })).status).toBe(401);
@@ -69,7 +71,6 @@ beforeAll(async () => {
 	const admin = await env.db.prepare('INSERT INTO user(email,password,salt,is_admin) VALUES (?,?,?,1) RETURNING user_id AS userId')
 		.bind('domain-auth-admin@example.com', material.hash, material.salt).first();
 	await env.db.prepare('INSERT INTO account(email,user_id) VALUES (?,?)').bind('domain-auth-admin@example.com', admin.userId).run();
-	await env.db.prepare('UPDATE admin_confirmation SET enabled=0').run();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -85,7 +86,6 @@ describe.sequential('domain migration authentication snapshots', () => {
 		});
 		expect((await genToken(f.session)).status).toBe(401);
 		expect(generated).toBeTruthy();
-		expect((await userService.selectByIdIncludeDel(context(), f.userId)).cliToken).toBe('');
 		expect(await userService.verifyCliToken(context(), generated)).toBeFalsy();
 		await expectOldCredentialsRevoked(f);
 		const fresh = await login(f.migratedEmail);
@@ -103,7 +103,6 @@ describe.sequential('domain migration authentication snapshots', () => {
 			return session;
 		});
 		expect((await genToken(f.session)).status).toBe(401);
-		expect((await userService.selectByIdIncludeDel(context(), f.userId)).cliToken).toBe('');
 		await expectOldCredentialsRevoked(f);
 	});
 
@@ -128,24 +127,5 @@ describe.sequential('domain migration authentication snapshots', () => {
 		await env.db.prepare('UPDATE account SET email=? WHERE email=?').bind(alias.replace('@example.com', '@migrated.test'), alias).run();
 		expect((await request('/api/my/loginUserInfo', { headers: { Cookie: f.session.cookie } })).status).toBe(200);
 		expect(await userService.verifyCliToken(context(), f.token)).toMatchObject({ userId: f.userId });
-	});
-
-	it('keeps CLI issuance compatible with an intact pre-326 identity schema', async () => {
-		const f = await fixture();
-		await env.db.batch([
-			...Object.keys(DOMAIN_TRIGGERS).map(name => env.db.prepare(`DROP TRIGGER IF EXISTS ${name}`)),
-			env.db.prepare('ALTER TABLE managed_domain DROP COLUMN enabled'),
-			env.db.prepare('DELETE FROM schema_migrations WHERE version IN (326,327,328)'),
-			env.db.prepare('ALTER TABLE user DROP COLUMN session_epoch'),
-			env.db.prepare('ALTER TABLE user DROP COLUMN preserved_session_hash'),
-			env.db.prepare('DROP TABLE session_revocation'),
-		]);
-		try {
-			const fresh = await login(f.email);
-			expect((await genToken(fresh)).status).toBe(200);
-			expect((await request('/api/my/loginUserInfo', { headers: { Cookie: fresh.cookie } })).status).toBe(200);
-		} finally {
-			await dbInit.migrate(context());
-		}
 	});
 });

@@ -30,22 +30,9 @@
         <div class="switch-item">
           <div class="switch-meta">
             <span class="switch-title">{{ $t('sysLoginDomainTitle') }}</span>
+            <span class="switch-desc">{{ $t('sysLoginDomainDesc') }}</span>
           </div>
           <el-switch v-model="form.loginDomain" :active-value="0" :inactive-value="1" />
-        </div>
-      </div>
-
-      <div class="form-fields-stack">
-        <div class="field-item">
-          <label class="field-label">{{ $t('sysR2DomainLabel') }}</label>
-          <el-input
-            v-model="form.r2Domain"
-            name="r2-public-domain"
-            autocomplete="off"
-            :placeholder="$t('sysR2DomainPlaceholder')"
-            class="field-input input-standard"
-          />
-          <span class="field-hint">{{ $t('sysR2DomainHint') }}</span>
         </div>
       </div>
 

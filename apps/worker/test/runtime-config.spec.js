@@ -48,7 +48,7 @@ async function login(email, password) {
 		method: 'POST',
 		origin: 'http://localhost',
 		body: { email, password },
-		runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
+		runtimeEnv: { ...env, AUTH_RATE_LIMITER: allow },
 	});
 	expect(response.status).toBe(200);
 	return response.headers.get('set-cookie').split(';')[0];
@@ -70,7 +70,6 @@ async function putRuntime(cookie, body, options = {}) {
 
 async function resetConfiguration() {
 	// These cases explicitly exercise enabled administrator confirmation.
-	await env.db.prepare('UPDATE admin_confirmation SET enabled = 1, window_minutes = 10, revision = 0 WHERE id = 1').run();
 	await env.db.batch([
 		env.db.prepare(`
 			UPDATE runtime_config
@@ -128,8 +127,8 @@ beforeAll(async () => {
 beforeEach(resetConfiguration);
 
 describe.sequential('private runtime configuration', () => {
-	it('creates marker 322 with closed defaults and exposes no secret in ordinary reads', async () => {
-		expect(await dbInit.v3_22Applied(context())).toBe(true);
+	it('creates baseline marker 1200 with closed defaults and exposes no secret in ordinary reads', async () => {
+		expect((await env.db.prepare('SELECT version FROM schema_migrations WHERE version = 1200').first()).version).toBe(1200);
 		expect((await env.db.prepare("PRAGMA table_info('runtime_config')").all()).results.map(column => column.name)).not.toContain('project_link');
 		const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
 		const response = await request('/api/setting/runtime', { cookie: admin });
@@ -163,7 +162,7 @@ describe.sequential('private runtime configuration', () => {
 			cookie: admin,
 			origin: 'http://localhost',
 			body: { password: ADMIN_PASSWORD },
-			runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
+			runtimeEnv: { ...env, AUTH_RATE_LIMITER: allow },
 		});
 		expect(reauth.status).toBe(200);
 		const initialOrigins = await putRuntime(admin, { revision: 0, allowedOrigins: ['https://initial.example'] });
@@ -243,7 +242,7 @@ describe.sequential('private runtime configuration', () => {
 		})).status).toBe(428);
 		const reauth = await request('/api/my/reauth/password', {
 			method: 'POST', cookie: admin, origin: 'http://localhost',
-			body: { password: ADMIN_PASSWORD }, runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
+			body: { password: ADMIN_PASSWORD }, runtimeEnv: { ...env, AUTH_RATE_LIMITER: allow },
 		});
 		expect(reauth.status).toBe(200);
 
@@ -320,7 +319,7 @@ describe.sequential('private runtime configuration', () => {
 		await env.kv.delete(KvConst.RECENT_AUTH + await sessionHash(admin));
 		await request('/api/my/reauth/password', {
 			method: 'POST', cookie: admin, origin: 'http://localhost',
-			body: { password: ADMIN_PASSWORD }, runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
+			body: { password: ADMIN_PASSWORD }, runtimeEnv: { ...env, AUTH_RATE_LIMITER: allow },
 		});
 		const configured = await putRuntime(admin, {
 			revision: 0,
@@ -339,7 +338,7 @@ describe.sequential('private runtime configuration', () => {
 			method: 'POST',
 			origin: 'http://localhost',
 			body: { email: 'missing-user@example.com', password: 'wrong-password' },
-			runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
+			runtimeEnv: { ...env, AUTH_RATE_LIMITER: allow },
 		});
 		expect((await attempt()).status).toBe(401);
 		expect((await attempt()).status).toBe(428);
@@ -355,44 +354,6 @@ describe.sequential('private runtime configuration', () => {
 		expect((await attempt()).status).toBe(401);
 		expect((await attempt()).status).toBe(401);
 		await env.kv.delete(failureKey);
-	});
-
-	it('backfills Turnstile enabled state from configured keys when migrating to patch 332', async () => {
-		for (const column of ['turnstile_enabled', 'turnstile_failure_threshold']) {
-			const columns = (await env.db.prepare("PRAGMA table_info('runtime_config')").all()).results.map(item => item.name);
-			if (columns.includes(column)) await env.db.prepare(`ALTER TABLE runtime_config DROP COLUMN ${column}`).run();
-		}
-		await env.db.prepare('DELETE FROM schema_migrations WHERE version = 332').run();
-		await env.db.prepare('UPDATE runtime_config SET turnstile_site_key = ?, turnstile_secret = ? WHERE id = 1')
-			.bind('3x00000000000000000000FF', TURNSTILE_SECRET).run();
-		expect(await dbInit.v3_32Applied(context())).toBe(false);
-		await dbInit.migrate(context());
-		expect(await dbInit.v3_32Applied(context())).toBe(true);
-		expect(await env.db.prepare(`SELECT turnstile_enabled AS enabled,
-			turnstile_failure_threshold AS failureThreshold FROM runtime_config WHERE id = 1`).first())
-			.toEqual({ enabled: 1, failureThreshold: 3 });
-	});
-
-	it('serves runtime settings and login from a pre-332 schema using legacy behavior', async () => {
-		for (const column of ['turnstile_enabled', 'turnstile_failure_threshold']) {
-			const columns = (await env.db.prepare("PRAGMA table_info('runtime_config')").all()).results.map(item => item.name);
-			if (columns.includes(column)) await env.db.prepare(`ALTER TABLE runtime_config DROP COLUMN ${column}`).run();
-		}
-		await env.db.prepare('DELETE FROM schema_migrations WHERE version = 332').run();
-		try {
-			const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
-			const res = await request('/api/setting/runtime', { cookie: admin });
-			expect(res.status).toBe(200);
-			expect((await res.json()).data.turnstile).toEqual({
-				enabled: false,
-				siteKey: '',
-				secretConfigured: false,
-				failureThreshold: 3,
-			});
-		} finally {
-			await dbInit.migrate(context());
-		}
-		expect(await dbInit.v3_32Applied(context())).toBe(true);
 	});
 
 	it('rejects removed link fields without partially updating runtime settings', async () => {
@@ -449,7 +410,7 @@ describe.sequential('private runtime configuration', () => {
 		]) {
 			const response = await request(path, {
 				...options,
-				runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
+				runtimeEnv: { ...env, AUTH_RATE_LIMITER: allow },
 			});
 			const text = await response.text();
 			expect(response.status).toBe(404);
@@ -466,39 +427,6 @@ describe.sequential('private runtime configuration', () => {
 		expect(staleCache).not.toHaveProperty('oauthProviderEnabled');
 		expect(staleCache).not.toHaveProperty('oauthProviderRevision');
 		expect(staleCache).not.toHaveProperty('oauthProviderClients');
-
-		for (const obsolete of [
-			{ oauthProviderEnabled: 1 },
-			{ oauthProviderRevision: 1 },
-			{ oauthProviderClients: [] },
-		]) {
-			const response = await request('/api/setting/set', {
-				method: 'PUT', cookie: admin, origin: 'http://localhost', body: obsolete,
-			});
-			expect(response.status).toBe(400);
-			expect((await response.json()).message).toContain('OAuth provider settings are no longer supported.');
-		}
-	});
-
-	it('strips legacy OAuth provider fields from old KV setting cache entries', async () => {
-		const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
-		const cached = await env.kv.get(KvConst.SETTING, { type: 'json' });
-		await env.kv.put(KvConst.SETTING, JSON.stringify({
-			...cached,
-			oauthProviderEnabled: 1,
-			oauthProviderRevision: 9,
-			oauthProviderClients: '[{"clientId":"cached"}]',
-		}));
-		const query = await request('/api/setting/query', { cookie: admin });
-		const data = (await query.json()).data;
-		expect(data).not.toHaveProperty('oauthProviderEnabled');
-		expect(data).not.toHaveProperty('oauthProviderRevision');
-		expect(data).not.toHaveProperty('oauthProviderClients');
-		const second = await request('/api/setting/query', { cookie: admin });
-		const secondData = (await second.json()).data;
-		expect(secondData).not.toHaveProperty('oauthProviderEnabled');
-		expect(secondData).not.toHaveProperty('oauthProviderRevision');
-		expect(secondData).not.toHaveProperty('oauthProviderClients');
 	});
 
 	it('uses persisted extra origins for business CORS without relaxing runtime administration', async () => {
@@ -513,7 +441,7 @@ describe.sequential('private runtime configuration', () => {
 			method: 'POST',
 			origin: 'https://extra.example',
 			body: { email: 'missing@example.com', password: 'irrelevant-password' },
-			runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
+			runtimeEnv: { ...env, AUTH_RATE_LIMITER: allow },
 		});
 		expect(businessMutation.status).toBe(401);
 		const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
@@ -600,7 +528,7 @@ describe.sequential('private runtime configuration', () => {
 
 		const reauth = await request('/api/my/reauth/password', {
 			method: 'POST', cookie: admin, origin: 'http://localhost', body: { password: ADMIN_PASSWORD },
-			runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
+			runtimeEnv: { ...env, AUTH_RATE_LIMITER: allow },
 		});
 		expect(reauth.status).toBe(200);
 		const saved = await request('/api/setting/set', {
@@ -628,7 +556,7 @@ describe.sequential('private runtime configuration', () => {
 		expect(security.status).toBe(503);
 		const loginResponse = await request('/api/login', {
 			method: 'POST', origin: 'http://localhost', body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
-			runtimeEnv: { ...env, LOGIN_RATE_LIMITER: allow },
+			runtimeEnv: { ...env, AUTH_RATE_LIMITER: allow },
 		});
 		expect(loginResponse.status).toBe(503);
 		expect(loginResponse.headers.get('set-cookie')).toBeNull();

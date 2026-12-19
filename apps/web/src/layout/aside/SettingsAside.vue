@@ -11,21 +11,41 @@
 
         <div class="aside-nav-group">
           <div class="nav-section-header">
-            <span>{{ $t(titleKey) }}</span>
+            <span>{{ $t('userSettings') }}</span>
           </div>
 
           <div
-            v-for="section in sections"
-            :key="section.id"
+            v-for="section in USER_SETTING_SECTIONS"
+            :key="'user-' + section.id"
             class="nav-item"
-            :class="{ active: section.id === activeSection }"
-            @click="selectSection(section.id)"
+            :class="{ active: !isSysSetting && section.id === activeUserSection }"
+            @click="selectSection('setting', section.id)"
           >
             <div class="nav-icon-box">
               <Icon :icon="section.icon" width="16" height="16" />
             </div>
             <span class="nav-label">{{ $t(section.label) }}</span>
           </div>
+
+          <template v-if="canViewSysSettings">
+            <div class="nav-section-divider"></div>
+            <div class="nav-section-header">
+              <span>{{ $t('SystemSettings') }}</span>
+            </div>
+
+            <div
+              v-for="section in SYS_SETTING_SECTIONS"
+              :key="'sys-' + section.id"
+              class="nav-item"
+              :class="{ active: isSysSetting && section.id === activeSysSection }"
+              @click="selectSection('sys-setting', section.id)"
+            >
+              <div class="nav-icon-box">
+                <Icon :icon="section.icon" width="16" height="16" />
+              </div>
+              <span class="nav-label">{{ $t(section.label) }}</span>
+            </div>
+          </template>
         </div>
       </div>
     </el-scrollbar>
@@ -37,6 +57,7 @@ import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Icon } from "@iconify/vue";
 import { useUiStore } from "@/store/ui.js";
+import { hasPerm } from "@/perm/perm.js";
 import {
   SYS_SETTING_SECTIONS,
   resolveSysSettingSection,
@@ -53,14 +74,9 @@ const router = useRouter();
 const uiStore = useUiStore();
 
 const isSysSetting = computed(() => route.name === 'sys-setting');
-const titleKey = computed(() => isSysSetting.value ? 'SystemSettings' : 'userSettings');
-const sections = computed(() => isSysSetting.value ? SYS_SETTING_SECTIONS : USER_SETTING_SECTIONS);
-const activeSection = computed(() => {
-  if (isSysSetting.value) {
-    return resolveSysSettingSection(route.query.tab);
-  }
-  return resolveUserSettingSection(route.query.tab);
-});
+const canViewSysSettings = computed(() => hasPerm('setting:query'));
+const activeSysSection = computed(() => resolveSysSettingSection(route.query.tab));
+const activeUserSection = computed(() => resolveUserSettingSection(route.query.tab));
 
 function closeAsideIfMobile() {
   if (window.innerWidth < 1025) {
@@ -68,11 +84,16 @@ function closeAsideIfMobile() {
   }
 }
 
-function selectSection(id) {
+function selectSection(targetRoute, id) {
   closeAsideIfMobile();
-  if (id === activeSection.value) return;
-  const targetRoute = isSysSetting.value ? 'sys-setting' : 'setting';
-  router.replace({ name: targetRoute, query: { ...route.query, tab: id } });
+  const isSameRoute = route.name === targetRoute;
+  const currentActive = isSysSetting.value ? activeSysSection.value : activeUserSection.value;
+  if (isSameRoute && id === currentActive) return;
+  if (isSameRoute) {
+    router.replace({ name: targetRoute, query: { ...route.query, tab: id } });
+  } else {
+    router.push({ name: targetRoute, query: { tab: id } });
+  }
 }
 
 function goBack() {
@@ -137,6 +158,12 @@ function goBack() {
   letter-spacing: 0.06em;
   padding: 14px 10px 6px;
   user-select: none;
+}
+
+.nav-section-divider {
+  height: 1px;
+  background: var(--line);
+  margin: 8px 10px;
 }
 
 .nav-item {

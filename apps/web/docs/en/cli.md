@@ -75,7 +75,7 @@ These endpoints only access the token owner's data. Replace `:id` with a message
 | PUT | https://mail.example.com/api/cli/emails/:id/read | `mail:modify` | Mark as read; optional JSON body `{"unread":true}` marks it unread |
 | DELETE | https://mail.example.com/api/cli/emails/:id | `mail:modify` | Move to trash (soft delete) |
 
-Default rate limits are shared per user: CLI queries, reads, marking and deletion use CLI_RATE_LIMITER (120/minute); library upload, delete and attachment downloads use EMAIL_RATE_LIMITER (60/minute); sending and replies use SEND_RATE_LIMITER (10/minute). Related Web operations count toward the same limits. Actual limits depend on instance bindings; **when a required native rate-limit binding is missing the endpoint returns 503 instead of falling back to application-level limiting**. These are not independent quotas per endpoint.
+Default rate limits share 3 native bindings: `AUTH_RATE_LIMITER` (15/minute for login and auth), `SEND_RATE_LIMITER` (15/minute for sending and replies), and `API_RATE_LIMITER` (300/minute for queries, reads, marking, deletion, and attachment library). Related Web operations count toward the same limits. Actual limits depend on instance bindings; **when a required native rate-limit binding is missing the endpoint returns 503 instead of falling back to application-level limiting**. These are not independent quotas per endpoint.
 
 ## Mailbox overview
 

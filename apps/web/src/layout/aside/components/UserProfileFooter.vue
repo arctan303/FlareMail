@@ -18,9 +18,6 @@
             <span class="user-primary-name">
               {{ userStore.user.name || userStore.user.email?.split('@')[0] || $t('unnamedUser') }}
             </span>
-            <span class="user-role-badge" :class="userStore.user.type === 0 ? 'role-admin' : 'role-user'">
-              {{ userStore.user.type === 0 ? $t('admin') : $t('user') }}
-            </span>
           </div>
           <div class="user-secondary-info">
             <span class="user-email-text">{{ userStore.user.email }}</span>
@@ -150,10 +147,11 @@ const sendCount = computed(() => {
   if (settingStore.settings.send === 1) {
     return null
   }
-  if (userStore.user.type === 0) {
-    return userStore.user.sendCount + '/' + t('unlimited')
+  // Hide quota bar when user has unlimited quota (admin or no finite sendLimit)
+  if (userStore.user.type === 0 || !userStore.user.sendLimit) {
+    return null
   }
-  return userStore.user.sendCount + '/' + (userStore.user.sendLimit || t('unlimited'))
+  return userStore.user.sendCount + '/' + userStore.user.sendLimit
 })
 
 const themeSliderIndex = computed(() => {

@@ -36,9 +36,6 @@ const attService = {
 
 	async toImageUrlHtml(c, content, userId, attachments = []) {
 
-		const { r2Domain } = await settingService.query(c);
-		const legacyDomain = domainUtils.toOssDomain(r2Domain);
-
 		const { document } = parseHTML(content);
 
 		const images = Array.from(document.querySelectorAll('img'));
@@ -71,17 +68,12 @@ const attService = {
 			} catch {
 				privatePath = src;
 			}
-			const isLegacyAttachment = src && legacyDomain && src.startsWith(legacyDomain + '/');
-			if (src && (isLegacyAttachment || src.startsWith('attachments/') || privatePath.startsWith(privatePrefix))) {
+			if (src && (src.startsWith('attachments/') || privatePath.startsWith(privatePrefix))) {
 
 				const cid = crypto.randomUUID().replace(/-/g, '')
 				img.setAttribute('src', 'cid:' + cid);
 
 				const attData = {};
-
-				if (isLegacyAttachment) {
-					attData.key = src.slice(legacyDomain.length + 1);
-				}
 
 				if (src.startsWith('attachments/')) {
 					attData.key = src;

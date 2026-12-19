@@ -4,29 +4,13 @@ import BizError from '../error/biz-error';
 import settingService from '../service/setting-service';
 import { isAdmin } from '../security/admin-identity';
 import recentAuthService from '../service/recent-auth-service';
-import confirmationPolicyService from '../service/confirmation-policy-service';
-import { readLimitedJsonObject, requireSameOriginRead, requireSameOrigin } from '../utils/request-guard';
-
-app.get('/setting/confirmation', async c => {
-	c.header('Cache-Control', 'no-store');
-	if (!isAdmin(c.get('user'))) throw new BizError('Administrator access required', 403);
-	requireSameOriginRead(c);
-	return c.json(result.ok(await confirmationPolicyService.read(c)));
-});
+import { requireSameOriginRead, requireSameOrigin } from '../utils/request-guard';
 
 app.get('/setting/confirmation/status', async c => {
 	c.header('Cache-Control', 'no-store');
 	if (!isAdmin(c.get('user'))) throw new BizError('Administrator access required', 403);
 	requireSameOriginRead(c);
 	return c.json(result.ok(await recentAuthService.status(c)));
-});
-
-app.put('/setting/confirmation', async c => {
-	c.header('Cache-Control', 'no-store');
-	if (!isAdmin(c.get('user'))) throw new BizError('Administrator access required', 403);
-	requireSameOrigin(c);
-	await recentAuthService.requireSettings(c);
-	return c.json(result.ok(await confirmationPolicyService.update(c, await readLimitedJsonObject(c))));
 });
 
 const SENSITIVE_SETTING_FIELDS = new Set([

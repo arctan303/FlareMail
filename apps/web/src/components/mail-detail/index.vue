@@ -25,6 +25,16 @@
           <Icon icon="solar:trash-bin-trash-linear" width="20" height="20" />
           <span class="tool-label">{{ $t('delete') }}</span>
         </button>
+        <button type="button" class="tool-btn" :disabled="rawLoading" @click="openRawHeaders"
+          :title="$t('rawHeadersBtn')" :aria-label="$t('rawHeadersBtn')">
+          <Icon icon="solar:document-text-linear" width="20" height="20" />
+          <span class="tool-label">{{ $t('rawHeadersBtn') }}</span>
+        </button>
+        <button type="button" class="tool-btn" :disabled="rawLoading" @click="downloadEml"
+          :title="$t('exportEmlBtn')" :aria-label="$t('exportEmlBtn')">
+          <Icon icon="solar:download-linear" width="20" height="20" />
+          <span class="tool-label">{{ $t('exportEmlBtn') }}</span>
+        </button>
         <button type="button" class="tool-btn" @click="forceLightView = !forceLightView" v-if="uiStore.dark"
           :title="forceLightView ? $t('restoreDarkReading') : $t('viewOriginalLight')"
           :aria-label="forceLightView ? $t('restoreDarkReading') : $t('viewOriginalLight')" :aria-pressed="forceLightView">
@@ -32,7 +42,7 @@
           <span class="tool-label">{{ forceLightView ? $t('dark') : $t('originalLook') }}</span>
         </button>
       </div>
-      <button v-if="conversationItem" type="button" class="tool-btn collapse-message" :aria-expanded="true"
+      <button v-if="conversationItem && showCollapse" type="button" class="tool-btn collapse-message" :aria-expanded="true"
         @click="$emit('collapse')" :title="$t('collapseMessage')" :aria-label="$t('collapseMessage')">
         <Icon icon="solar:alt-arrow-up-linear" width="20" height="20" />
         <span class="tool-label">{{ $t('collapseMessage') }}</span>
@@ -168,7 +178,7 @@
           <button type="button" class="body-action-btn reply-action" @click="openReply">
             <Icon icon="solar:chat-round-line-linear" width="18" height="18" /><span>{{ $t('reply') }}</span>
           </button>
-          <button type="button" class="body-action-btn" @click="openReplyAll">
+          <button v-if="hasMultipleRecipients" type="button" class="body-action-btn" @click="openReplyAll">
             <Icon icon="solar:chat-round-line-linear" width="18" height="18" /><span>{{ $t('mailRecipients.replyAll') }}</span>
           </button>
           <button type="button" class="body-action-btn" @click="openForward">
@@ -185,6 +195,16 @@
     </div>
 
     <el-image-viewer v-if="showPreview" :url-list="srcList" show-progress @close="showPreview = false" />
+    <el-dialog v-model="rawHeadersVisible" :title="$t('rawHeadersTitle')" width="min(720px, 94vw)" append-to-body>
+      <pre class="raw-headers-pre">{{ rawHeadersText }}</pre>
+      <template #footer>
+        <el-button @click="copyRawHeaders">
+          <Icon icon="solar:copy-linear" width="15" height="15" style="margin-right: 4px;" />
+          {{ $t('copy') }}
+        </el-button>
+        <el-button type="primary" @click="rawHeadersVisible = false">{{ $t('close') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -196,7 +216,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import ShadowHtml from '@/components/shadow-html/index.vue';
 import DeliveryEvents from '@/components/mail-delivery/DeliveryEvents.vue';
 import {hasInternalForwardFailure} from '@/utils/mail-forwarding.js';
-import { emailDelete, emailRead, emailUnread } from '@/request/email.js';
+import { emailDelete, emailRead, emailUnread, emailRaw } from '@/request/email.js';
 import { starAdd, starCancel } from '@/request/star.js';
 import { useUiStore } from '@/store/ui.js';
 import { useContactStore } from '@/store/contact.js';
@@ -236,6 +256,10 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  showCollapse: {
+    type: Boolean,
+    default: true
+  },
   autoRead: {
     type: Boolean,
     default: true
@@ -252,6 +276,56 @@ const srcList = reactive([]);
 const forceLightView = ref(false);
 const isCodeCopied = ref(false);
 const isStarAnimating = ref(false);
+const rawLoading = ref(false);
+const rawHeadersVisible = ref(false);
+const rawHeadersText = ref('');
+
+async function fetchRawData() {
+  if (!props.email?.emailId || rawLoading.value) return null;
+  rawLoading.value = true;
+  try {
+    return await emailRaw(props.email.emailId);
+  } catch (err) {
+    ElMessage.error(err?.message || t('rawLoadFailedMsg'));
+    return null;
+  } finally {
+    rawLoading.value = false;
+  }
+}
+
+async function openRawHeaders() {
+  const data = await fetchRawData();
+  if (!data) return;
+  rawHeadersText.value = data.headers || t('rawHeadersEmpty');
+  rawHeadersVisible.value = true;
+}
+
+async function copyRawHeaders() {
+  try {
+    await navigator.clipboard.writeText(rawHeadersText.value);
+    ElMessage.success(t('copiedToClipboard'));
+  } catch {
+    ElMessage.warning(t('copyFailedManualMsg'));
+  }
+}
+
+async function downloadEml() {
+  const data = await fetchRawData();
+  if (!data?.eml) return;
+  const blob = new Blob([data.eml], { type: 'message/rfc822;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const safeName = String(props.email.subject || `message-${props.email.emailId}`)
+    .replace(/[\\/:*?"<>|]+/g, '_')
+    .slice(0, 60)
+    .trim() || `message-${props.email.emailId}`;
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${safeName}.eml`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
 
 function getSenderAvatarText(name, sendEmail) {
   const str = (name || sendEmail || '').trim();
@@ -283,6 +357,23 @@ function onKeyDown(e) {
     emit('close');
   }
 }
+
+const hasMultipleRecipients = computed(() => {
+  const cc = props.email?.cc;
+  if (Array.isArray(cc) && cc.length > 0) return true;
+  if (typeof cc === 'string' && cc.trim() && cc.trim() !== '[]') return true;
+  const recipient = props.email?.recipient;
+  if (Array.isArray(recipient) && recipient.length > 1) return true;
+  if (typeof recipient === 'string') {
+    try {
+      const parsed = JSON.parse(recipient);
+      if (Array.isArray(parsed) && parsed.length > 1) return true;
+    } catch {
+      if (recipient.split(',').filter(Boolean).length > 1) return true;
+    }
+  }
+  return false;
+});
 
 onMounted(() => {
   contactStore.fetchContacts();
@@ -852,5 +943,20 @@ summary:focus-visible {
 .att-opt-btn.is-loading {
   color: var(--accent);
   cursor: wait;
+}
+
+.raw-headers-pre {
+  margin: 0;
+  padding: 12px;
+  max-height: 55dvh;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--paper-soft);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 </style>

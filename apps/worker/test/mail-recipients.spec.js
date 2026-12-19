@@ -9,15 +9,15 @@ import { normalizeSendParams } from '../src/utils/send-validator';
 import { normalizeRecipients, replyRecipientLists, sendPayloadHash } from '../src/utils/mail-recipients';
 import emailSendService from '../src/service/email-send-service';
 import emailService from '../src/service/email-service';
-import userService from '../src/service/user-service';
+import cliTokenService from '../src/service/cli-token-service';
 import cryptoUtils from '../src/utils/crypto-utils';
 import KvConst from '../src/const/kv-const';
 import internalForwardService from '../src/service/internal-forward-service';
 import r2Service from '../src/service/r2-service';
 import { sendLimits } from '../src/utils/send-validator';
 
-const runtime = { ...env, SETUP_SECRET: undefined, LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
-  SEND_RATE_LIMITER: { limit: async () => ({ success: true }) }, EMAIL_RATE_LIMITER: { limit: async () => ({ success: true }) } };
+const runtime = { ...env, SETUP_SECRET: undefined, AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
+  SEND_RATE_LIMITER: { limit: async () => ({ success: true }) }, API_RATE_LIMITER: { limit: async () => ({ success: true }) } };
 const context = userId => ({ env: runtime, get: key => key === 'user' ? { userId } : undefined, set() {} });
 const PASSWORD = 'recipient-fixture-password';
 const addresses = ['recipient-sender@example.com', 'recipient-to@example.com', 'recipient-cc@example.com', 'recipient-bcc@example.com'];
@@ -48,8 +48,8 @@ beforeAll(async () => {
   await env.db.prepare('INSERT INTO account(email,user_id) VALUES (?,?)').bind('recipient-alias@example.com', boxes[0].userId).run();
   const login = await api('/login', { email: addresses[0], password: PASSWORD }, null);
   expect(login.status).toBe(200); cookie = login.headers.get('set-cookie').split(';')[0];
-  token = await userService.genCliToken({ env }, boxes[0].userId);
-  recipientToken = await userService.genCliToken({ env }, boxes[1].userId);
+  token = (await cliTokenService.create({ env: runtime, get() {}, set() {} }, boxes[0].userId, { name: 'owner', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
+  recipientToken = (await cliTokenService.create({ env: runtime, get() {}, set() {} }, boxes[1].userId, { name: 'recipient', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
   await env.db.prepare("UPDATE setting SET resend_tokens = '{\"example.com\":\"recipient-fixture-token\"}'").run();
   await env.kv.delete(KvConst.SETTING);
 });

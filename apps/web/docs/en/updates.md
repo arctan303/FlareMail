@@ -2,6 +2,27 @@
 
 Update in this order: back up resources and configuration → update code and locked dependencies → deploy → check database version → verify mail.
 
+## v1.1.x → v1.2.0 upgrade checklist & breaking changes
+
+> [!IMPORTANT]
+> Upgrade to **v1.1.4** and finish the database migration to schema **332** first, then upgrade to **v1.2.0** to run the single-step cleanup migration (**1200**). Instances below 332 are blocked by v1.2.0.
+
+- **Recommended GitHub web sync (no local Git/Node needed)**: Open your GitHub repository → **Actions → Sync Upstream → Run workflow**, enter the target tag (e.g. `v1.2.0`). `.github/workflows/sync-upstream.yml` automatically preserves `name`, `account_id`, `routes`, `d1_databases`, `kv_namespaces`, `r2_buckets`, and `send_email` in your `wrangler.jsonc` and opens a PR. Merging it triggers Cloudflare deployment. The local Git procedure below remains available as an alternative.
+- **Removed endpoints and features**:
+  - Legacy single-token endpoints `POST /api/my/genCliToken` and `POST /api/my/revokeCliToken` (use multi-token management `/api/my/cliTokens`);
+  - Legacy attachment field alias `savedAttachmentId`;
+  - `admin_confirmation` policy settings (`GET/PUT /api/setting/confirmation`; sensitive actions now use a fixed 10-minute re-auth window);
+  - `r2Domain` setting and field (attachments and inline images load through authenticated private routes);
+  - Legacy email-named IndexedDB draft claiming (userId-isolated local drafts remain intact);
+  - Legacy SHA-256 password login fallback. Before upgrading, check for any unmigrated dormant accounts in D1:
+    ~~~sql
+    SELECT email FROM user WHERE salt NOT LIKE 'pbkdf2-sha256$%' AND is_del = 0;
+    ~~~
+- **Configuration cleanup**:
+  - **Rate limit bindings**: Replace the legacy 10–13 `*_RATE_LIMITER` bindings with 3 merged bindings: `AUTH_RATE_LIMITER` (15/60), `SEND_RATE_LIMITER` (15/60), and `API_RATE_LIMITER` (300/60);
+  - **Cron triggers**: Remove `* * * * *` and keep only the daily `0 16 * * *` trigger (trash cleanup now loops in small batches);
+  - **Safe to remove**: 8 legacy `FLAREMAIL_*` env vars, `apps/worker/wrangler-test.toml`, and `apps/worker/wrangler.example.toml`.
+
 ## Update an instance created with the deploy button
 
 Update **the code in your own GitHub repository and its existing Worker**. Cloning again only downloads code. Pushing reviewed changes to the production branch connected to Workers Builds triggers the original instance's build and deployment. There is currently no in-app one-click version updater. [Workers Builds branch rules](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/)

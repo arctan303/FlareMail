@@ -95,14 +95,8 @@ async function sendCliMail(c, userId, params) {
 	const attachments = input.map(attachment => {
 		// Library references pass through untouched; the send service resolves
 		// them against the caller's own files and keeps the stored bytes.
-		if (attachment && typeof attachment === 'object'
-			&& (Object.hasOwn(attachment, 'attachmentId') || Object.hasOwn(attachment, 'savedAttachmentId'))) {
-			const hasCurrent = Object.hasOwn(attachment, 'attachmentId');
-			const hasLegacy = Object.hasOwn(attachment, 'savedAttachmentId');
-			if (hasCurrent && hasLegacy && attachment.attachmentId !== attachment.savedAttachmentId) {
-				throw new BizError('Invalid attachment reference.', 400);
-			}
-			return { attachmentId: hasCurrent ? attachment.attachmentId : attachment.savedAttachmentId };
+		if (attachment && typeof attachment === 'object' && Object.hasOwn(attachment, 'attachmentId')) {
+			return { attachmentId: attachment.attachmentId };
 		}
 		return {
 			filename: typeof attachment?.filename === 'string' ? attachment.filename : '',

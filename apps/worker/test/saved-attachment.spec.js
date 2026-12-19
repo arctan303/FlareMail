@@ -4,13 +4,13 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import worker from '../src';
 import { dbInit } from '../src/init/init';
 import attService from '../src/service/att-service';
-import userService from '../src/service/user-service';
+import cliTokenService from '../src/service/cli-token-service';
 import cryptoUtils from '../src/utils/crypto-utils';
 import { markInstalled } from './installed-instance';
 import { sendLimits } from '../src/utils/send-validator';
 
 const rateLimiter = { limit: async () => ({ success: true }) };
-const runtime = { ...env, LOGIN_RATE_LIMITER: rateLimiter, EMAIL_RATE_LIMITER: rateLimiter, SEND_RATE_LIMITER: rateLimiter };
+const runtime = { ...env, AUTH_RATE_LIMITER: rateLimiter, API_RATE_LIMITER: rateLimiter, SEND_RATE_LIMITER: rateLimiter };
 const path = '/my/saved-attachments';
 const example = { filename: '简历.pdf', contentType: 'application/pdf', content: 'AP+A' };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -86,8 +86,8 @@ describe.sequential('saved attachments', () => {
 		expect((await (await request(path, { cookie: recipient.cookie })).json()).data.items).toEqual([]);
 		const { key } = await catalogRow(item.id);
 		expect((await request(`/attachment/${key}`, { cookie: owner.cookie })).status).toBe(404);
-		expect((await request(path, { token: await userService.genCliToken({ env }, owner.id) })).status).toBe(401);
-		const wrongSend = await send(recipient, message({ accountId: recipient.accountId, receiveEmail: [owner.email], attachments: [{ savedAttachmentId: item.id }] }));
+		expect((await request(path, { token: (await cliTokenService.create(context, owner.id, { name: 'test', scopes: ['mail:read'] })).token })).status).toBe(401);
+		const wrongSend = await send(recipient, message({ accountId: recipient.accountId, receiveEmail: [owner.email], attachments: [{ attachmentId: item.id }] }));
 		expect(wrongSend.status).toBe(404);
 		expect((await remove(recipient, item.id)).status).toBe(404);
 	});
@@ -100,7 +100,7 @@ describe.sequential('saved attachments', () => {
 		expect(uploadResponse.status).toBe(200);
 		const { id } = (await uploadResponse.json()).data;
 		const { key } = await catalogRow(id);
-		const attachment = { savedAttachmentId: id, filename: 'ignored.txt', contentType: 'text/plain', content: 'ignored', size: 400 };
+		const attachment = { attachmentId: id, filename: 'ignored.txt', contentType: 'text/plain', content: 'ignored', size: 400 };
 		let first;
 		for (const subject of ['Saved file one', 'Saved file two']) {
 			const payload = message({ subject, attachments: [attachment] });
@@ -122,19 +122,19 @@ describe.sequential('saved attachments', () => {
 		const retry = await send(owner, first.payload, target);
 		expect(retry.status).toBe(200);
 		expect(sentCollection(await retry.json()).emailId).toBe(first.id);
-		const changed = await send(owner, { ...first.payload, attachments: [{ savedAttachmentId: crypto.randomUUID() }] });
+		const changed = await send(owner, { ...first.payload, attachments: [{ attachmentId: crypto.randomUUID() }] });
 		expect(changed.status).toBe(409);
 		// The removed library entry is still reachable through the sent copies that retain its key.
-		const reused = await send(owner, message({ subject: 'Reused after library removal', attachments: [{ savedAttachmentId: id }] }));
+		const reused = await send(owner, message({ subject: 'Reused after library removal', attachments: [{ attachmentId: id }] }));
 		expect(reused.status).toBe(200);
 		expect(sentCollection(await reused.json()).attList[0].key).toBe(key);
-		expect((await send(owner, message({ attachments: [{ savedAttachmentId: crypto.randomUUID() }] }))).status).toBe(404);
+		expect((await send(owner, message({ attachments: [{ attachmentId: crypto.randomUUID() }] }))).status).toBe(404);
 	});
 
 	it('accepts mixed attachments and validates the combined budget before reading saved objects', async () => {
 		const { id } = (await (await upload(owner)).json()).data;
 		const file = { filename: 'note.txt', content: 'dGVzdA==', contentType: 'text/plain' };
-		const mixed = await send(owner, message({ attachments: [file, { savedAttachmentId: id }] }));
+		const mixed = await send(owner, message({ attachments: [file, { attachmentId: id }] }));
 		expect(mixed.status).toBe(200);
 		expect(sentCollection(await mixed.json()).attList.map(item => item.filename).sort()).toEqual(['note.txt', example.filename].sort());
 		const oversizedIds = [];
@@ -146,7 +146,7 @@ describe.sequential('saved attachments', () => {
 			oversizedIds.push(id);
 		}
 		const get = vi.fn(async () => { throw new Error('unexpected read'); });
-		const tooLarge = await send(owner, message({ attachments: oversizedIds.map(savedAttachmentId => ({ savedAttachmentId })) }), { ...runtime, r2: { get } });
+		const tooLarge = await send(owner, message({ attachments: oversizedIds.map(attachmentId => ({ attachmentId })) }), { ...runtime, r2: { get } });
 		expect(tooLarge.status).toBe(400);
 		expect(get).not.toHaveBeenCalled();
 	});
@@ -164,14 +164,14 @@ describe.sequential('saved attachments', () => {
 
 		const get = vi.fn(env.r2.get.bind(env.r2));
 		const target = { ...runtime, r2: { get } };
-		const payload = message({ subject: 'Stale saved attachment selection', attachments: [{ savedAttachmentId: original.id }] });
+		const payload = message({ subject: 'Stale saved attachment selection', attachments: [{ attachmentId: original.id }] });
 		expect((await send(owner, payload, target)).status).toBe(404);
-		expect((await send(owner, { ...payload, attachments: [{ savedAttachmentId: originalRow.rowId }] }, target)).status).toBe(400);
+		expect((await send(owner, { ...payload, attachments: [{ attachmentId: originalRow.rowId }] }, target)).status).toBe(400);
 		expect((await remove(owner, original.id)).status).toBe(404);
 		expect(get).not.toHaveBeenCalled();
 		expect(await env.db.prepare('SELECT email_id FROM email WHERE subject=?').bind(payload.subject).first()).toBeNull();
 		expect(await env.db.prepare('SELECT request_id FROM send_request WHERE request_id=?').bind(payload.requestId).first()).toBeNull();
-		const sent = await send(owner, { ...payload, attachments: [{ savedAttachmentId: replacement.id }] }, target);
+		const sent = await send(owner, { ...payload, attachments: [{ attachmentId: replacement.id }] }, target);
 		expect(sent.status).toBe(200);
 		expect(sentCollection(await sent.json()).attList[0].key).toBe(replacementRow.key);
 	});
@@ -182,7 +182,7 @@ describe.sequential('saved attachments', () => {
 		const target = { ...runtime, email: { send: external } };
 		await env.db.prepare("UPDATE mail_provider_config SET provider='cloudflare' WHERE id=1").run();
 		try {
-			const payload = message({ receiveEmail: ['mock@outside.test'], attachments: [{ savedAttachmentId: id }] });
+			const payload = message({ receiveEmail: ['mock@outside.test'], attachments: [{ attachmentId: id }] });
 			const sent = await send(owner, payload, target);
 			expect(sent.status).toBe(200);
 			expect(external.mock.calls[0][0].attachments).toEqual([{
@@ -191,7 +191,7 @@ describe.sequential('saved attachments', () => {
 			const large = await upload(owner, { filename: 'large.txt', content: 'YWFh'.repeat(Math.ceil(4 * 1024 * 1024 / 3)) });
 			expect(large.status).toBe(200);
 			const largeId = (await large.json()).data.id;
-			const rejected = await send(owner, { ...payload, requestId: crypto.randomUUID(), attachments: [{ savedAttachmentId: largeId }] }, target);
+			const rejected = await send(owner, { ...payload, requestId: crypto.randomUUID(), attachments: [{ attachmentId: largeId }] }, target);
 			expect(rejected.status).toBe(400);
 			expect((await rejected.json()).message).toContain('5 MiB');
 			expect(external).toHaveBeenCalledTimes(1);
@@ -207,7 +207,7 @@ describe.sequential('saved attachments', () => {
 			expect((await remove(owner, id)).status).toBe(200);
 			return object;
 		} } };
-		const payload = message({ subject: 'Concurrent deletion test', attachments: [{ savedAttachmentId: id }] });
+		const payload = message({ subject: 'Concurrent deletion test', attachments: [{ attachmentId: id }] });
 		const result = await send(owner, payload, target);
 		expect(result.status).toBe(404);
 		const receipts = await env.db.prepare('SELECT COUNT(*) AS count FROM send_request WHERE request_id=?').bind(payload.requestId).first();
@@ -222,13 +222,13 @@ describe.sequential('saved attachments', () => {
 		expect((await unavailable.json()).data).toMatchObject({ available: false, unavailableReason: 'r2', items: [] });
 		expect((await upload(owner, {}, noR2)).status).toBe(503);
 		expect((await send(owner, message(), noR2)).status).toBe(200);
-		const marker = await env.db.prepare('DELETE FROM schema_migrations WHERE version=329 RETURNING applied_time').first();
+		const marker = await env.db.prepare('DELETE FROM schema_migrations WHERE version >= 329 RETURNING version, applied_time').first();
 		try {
 			const pending = await request(path, { cookie: owner.cookie });
 			expect((await pending.json()).data).toMatchObject({ available: false, unavailableReason: 'upgrade' });
 			expect((await upload(owner)).status).toBe(503);
 		} finally {
-			await env.db.prepare('INSERT INTO schema_migrations(version,applied_time) VALUES (329,?)').bind(marker.applied_time).run();
+			await env.db.prepare('INSERT INTO schema_migrations(version,applied_time) VALUES (?,?)').bind(marker.version, marker.applied_time).run();
 		}
 		const tooLarge = await request(path, { method: 'POST', cookie: owner.cookie, headers: { 'Content-Length': '20000000' } });
 		expect(tooLarge.status).toBe(413);

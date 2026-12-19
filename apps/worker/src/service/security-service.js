@@ -41,7 +41,8 @@ const securityService = {
 		if (!binding?.limit) {
 			throw new BizError(t('rateLimitUnavailable') || 'Rate limiting is unavailable. Try again later.', 503);
 		}
-		const result = await binding.limit({ key: identity });
+		const scope = normalizeKey(fallbackPrefix || bindingName || 'default');
+		const result = await binding.limit({ key: `${scope}:${identity}` });
 		if (!result.success) {
 			throw new BizError(t('rateLimitExceeded') || '请求过于频繁，请稍后再试', 429);
 		}

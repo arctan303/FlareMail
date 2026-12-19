@@ -15,11 +15,9 @@ const allow = { limit: async () => ({ success: true }) };
 const runtime = {
 	...env,
 	SETUP_SECRET: undefined,
-	LOGIN_RATE_LIMITER: allow,
-	EMAIL_RATE_LIMITER: allow,
+	AUTH_RATE_LIMITER: allow,
+	API_RATE_LIMITER: allow,
 	SEND_RATE_LIMITER: allow,
-	SETUP_RATE_LIMITER: allow,
-	SETUP_STATUS_RATE_LIMITER: allow,
 };
 const context = () => { const values = new Map(); return { env: runtime, get: key => values.get(key), set: (key, value) => values.set(key, value) }; };
 
@@ -137,7 +135,6 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-	await env.db.prepare('UPDATE admin_confirmation SET enabled = 0').run();
 	await env.db.prepare('DELETE FROM cli_token').run();
 	await env.db.prepare('DELETE FROM send_request').run();
 	await env.db.prepare('DELETE FROM attachments').run();
@@ -306,7 +303,7 @@ describe.sequential('MCP thin adapter', () => {
 		const invalidIncremental = toolError((await callTool('list_emails', { accountId: primaryId, afterId: incomingId, page: 2 }, readToken)).body);
 		expect(invalidIncremental.status).toBe(400);
 
-		const limited = toolError((await callTool('mailbox_overview', {}, readToken, { ...runtime, CLI_RATE_LIMITER: { limit: async () => ({ success: false }) } })).body);
+		const limited = toolError((await callTool('mailbox_overview', {}, readToken, { ...runtime, API_RATE_LIMITER: { limit: async () => ({ success: false }) } })).body);
 		expect(limited.status).toBe(429);
 	});
 

@@ -14,7 +14,7 @@
 
 ```sh
 npx --yes pnpm@10.34.5 install --frozen-lockfile
-node -e "const fs=require('node:fs');fs.copyFileSync('apps/worker/wrangler.example.toml','apps/worker/wrangler.toml',fs.constants.COPYFILE_EXCL)"
+# 编辑根目录 wrangler.jsonc（保留绑定与 Cron），然后准备本地安装凭据
 node -e "require('node:fs').writeFileSync('apps/worker/.dev.vars','SETUP_SECRET='+require('node:crypto').randomBytes(32).toString('hex')+'\n',{flag:'wx'})"
 npx --yes pnpm@10.34.5 dev:worker
 ```

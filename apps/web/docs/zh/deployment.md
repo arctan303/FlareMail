@@ -88,11 +88,10 @@ git switch --detach <目标版本标签>
 首次安装执行：
 
 ~~~sh
-node -e "const fs=require('node:fs');fs.copyFileSync('apps/worker/wrangler.example.toml','apps/worker/wrangler.toml',fs.constants.COPYFILE_EXCL)"
 node -e "require('node:fs').writeFileSync('apps/worker/.dev.vars','SETUP_SECRET='+require('node:crypto').randomBytes(32).toString('hex')+'\n',{flag:'wx'})"
 ~~~
 
-命令拒绝覆盖已有文件。打开 apps/worker/wrangler.toml，将 name 改为你自己的 Worker 名称。保留模板中的绑定名和构建配置；D1 与 KV 无需预先创建。
+编辑根目录 `wrangler.jsonc`，将 `name` 改为你自己的 Worker 名称。保留模板中的绑定名（含 `AUTH_RATE_LIMITER`、`SEND_RATE_LIMITER`、`API_RATE_LIMITER` 三个限流绑定与每日 Cron `0 16 * * *`）；D1 与 KV 无需预先创建。
 
 SETUP_SECRET 是安装与维护凭据，与邮箱登录密码不同。将它保存在自己的密码管理器中；配置文件与 .dev.vars 均不提交到 Git。已有实例不要重新复制模板，改按[更新维护](/docs/zh/updates)操作。
 
@@ -107,7 +106,7 @@ npx --yes pnpm@10.34.5 run deploy --secrets-file .dev.vars
 
 登录命令会打开浏览器，由你选择自己的 Cloudflare 账号。部署命令会自动构建前端，并将 .dev.vars 中的安装 Secret 上传至 Worker。
 
-Wrangler 自动资源配置目前为 Beta：首次部署创建 D1/KV，并把资源 ID 写回实例配置。部署后检查 wrangler.toml 已有 D1 database_id 与 KV id，备份这份配置；以后更新必须保留它们。控制台或 Git 自动部署不一定回写仓库，应在控制台核对资源 ID。[官方说明](https://developers.cloudflare.com/workers/wrangler/configuration/#automatic-provisioning)
+Cloudflare 一键部署会自动把新建的 D1 `database_id` 与 KV `id` 回写进你仓库的 `wrangler.jsonc`。后续升级时只需保留自己仓库 `wrangler.jsonc` 中的这些资源 ID，不要用空白模板覆盖。[官方说明](https://developers.cloudflare.com/workers/wrangler/configuration/#automatic-provisioning)
 
 成功时终端会给出 Worker 地址。打开它应看到安装向导；若部署报错，先处理终端错误，不要反复创建新资源。
 

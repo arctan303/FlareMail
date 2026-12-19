@@ -12,7 +12,7 @@ function administrator(c) {if(!isAdmin(c.get('user'))) throw new BizError('Admin
 app.get('/admin/mail-delivery',async c=>{administrator(c);requireSameOriginRead(c);return c.json(result.ok(await delivery.getConfig(c)));});
 app.put('/admin/mail-delivery',async c=>{administrator(c);requireSameOrigin(c);await recentAuthService.requireSettings(c);return c.json(result.ok(await delivery.setConfig(c,await readLimitedJson(c,4096))));});
 app.post('/delivery/resend',async c=>{
-  await securityService.rateLimit(c,'EMAIL_RATE_LIMITER','delivery-callback',120);
+  await securityService.rateLimit(c,'API_RATE_LIMITER','delivery-callback',120);
   const payload=new TextDecoder('utf-8',{fatal:true}).decode(await readLimitedBytes(c,65536));
   return c.json(result.ok(await delivery.receive(c,payload)));
 });

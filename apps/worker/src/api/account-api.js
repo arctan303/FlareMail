@@ -2,6 +2,7 @@ import app from '../hono/hono';
 import accountService from '../service/account-service';
 import result from '../model/result';
 import userContext from '../security/user-context';
+import securityService from '../service/security-service';
 
 app.get('/account/list', async (c) => {
 	const list = await accountService.list(c, c.req.query(), userContext.getUserId(c));
@@ -46,4 +47,10 @@ app.put('/account/setDefaultSend', async (c) => {
 app.get('/account/getDefaultSend', async (c) => {
 	const defaultSend = await accountService.getDefaultSendAccount(c, userContext.getUserId(c));
 	return c.json(result.ok(defaultSend));
+});
+
+app.put('/account/signature', async (c) => {
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'account-signature', 30);
+	const saved = await accountService.setSignature(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(saved));
 });

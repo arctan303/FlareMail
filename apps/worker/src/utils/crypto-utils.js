@@ -68,13 +68,6 @@ const saltHashUtils = {
 		};
 	},
 
-	async genHashPassword(password, salt) {
-		const data = encoder.encode(salt + password);
-		const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-		const hashArray = Array.from(new Uint8Array(hashBuffer));
-		return toBase64(new Uint8Array(hashArray));
-	},
-
 	async genPbkdf2Password(password, salt, iterations) {
 		const key = await crypto.subtle.importKey(
 			'raw',
@@ -106,11 +99,7 @@ const saltHashUtils = {
 			};
 		}
 
-		const legacyHash = await this.genHashPassword(inputPassword, salt);
-		return {
-			valid: constantTimeEqual(legacyHash, storedHash),
-			needsUpgrade: true,
-		};
+		return { valid: false, needsUpgrade: false };
 	},
 
 	async verifyPassword(inputPassword, salt, storedHash) {

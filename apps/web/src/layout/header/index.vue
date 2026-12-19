@@ -13,6 +13,7 @@
           class="search-input"
           :placeholder="searchPlaceholder"
           v-model="searchInput"
+          @keydown.enter="handleSearchEnter"
           @keydown.esc="closeMobileSearch"
         />
         <button
@@ -45,6 +46,7 @@
               class="search-input"
               :placeholder="searchPlaceholder"
               v-model="searchInput"
+              @keydown.enter="handleSearchEnter"
               @focus="isSearchFocused = true"
               @blur="isSearchFocused = false"
               @keydown.esc="handleClearSearch"
@@ -78,13 +80,6 @@
         >
           <Icon icon="solar:magnifer-linear" width="20" height="20" />
         </div>
-
-        <div v-if="uiStore.dark" class="sun-icon icon-item" @click="openDark($event)" :title="$t('toggleAppearance')">
-          <Icon icon="solar:sun-2-linear" width="18" height="18" />
-        </div>
-        <div v-else class="dark-icon icon-item" @click="openDark($event)" :title="$t('toggleAppearance')">
-          <Icon icon="solar:moon-linear" width="18" height="18" />
-        </div>
       </div>
     </template>
   </div>
@@ -94,14 +89,14 @@
 import { Icon } from "@iconify/vue"
 import { useUiStore } from "@/store/ui.js"
 import { useEmailStore } from "@/store/email.js"
-import { useRoute } from "vue-router"
+import { useRoute, useRouter } from "vue-router"
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useI18n } from "vue-i18n"
-import { openDark, switchDark } from "@/utils/theme.js"
 import { initShortcuts, destroyShortcuts, registerShortcut } from "@/utils/shortcuts.js"
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const uiStore = useUiStore()
 const emailStore = useEmailStore()
 
@@ -139,6 +134,14 @@ watch(() => emailStore.searchKeyword, (val) => {
     searchInput.value = val || ''
   }
 })
+
+function handleSearchEnter() {
+  if (debounceTimer) clearTimeout(debounceTimer)
+  emailStore.setSearchKeyword(searchInput.value)
+  if (route.name === 'content') {
+    router.push({ name: 'email' })
+  }
+}
 
 function handleClearSearch() {
   if (debounceTimer) clearTimeout(debounceTimer)

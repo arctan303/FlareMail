@@ -6,7 +6,7 @@ import {spawnSync} from 'node:child_process';
 
 // Run the real launcher in an isolated repository. The stub records the actual
 // child arguments and cwd without invoking Cloudflare or reading private files.
-function launch(args, privateConfig = false) {
+function launch(args, privateConfig = false, { hasDist = true, env = {} } = {}) {
     const output = resolve('output/deploy-launcher-tests');
     mkdirSync(output, {recursive: true});
     const root = mkdtempSync(join(output, 'repo-'));
@@ -15,13 +15,20 @@ function launch(args, privateConfig = false) {
         const worker = join(root, 'apps/worker');
         const stub = join(worker, 'node_modules/wrangler/bin');
         mkdirSync(stub, {recursive: true});
+        if (hasDist) {
+            mkdirSync(join(worker, 'dist'), {recursive: true});
+            writeFileSync(join(worker, 'dist/index.html'), '<!doctype html>');
+        }
         copyFileSync(new URL('../worker.mjs', import.meta.url), join(root, 'scripts/worker.mjs'));
         writeFileSync(join(worker, 'package.json'), '{"name":"worker"}');
         writeFileSync(join(worker, 'node_modules/wrangler/package.json'), '{"name":"wrangler"}');
         writeFileSync(join(stub, 'wrangler.js'), 'process.stdout.write(JSON.stringify({cwd:process.cwd(),args:process.argv.slice(2)}))');
         writeFileSync(join(root, 'wrangler.jsonc'), '{}');
         if (privateConfig) writeFileSync(join(worker, 'wrangler.toml'), 'name = "existing-mailbox"');
-        const result = spawnSync(process.execPath, [join(root, 'scripts/worker.mjs'), ...args], {encoding: 'utf8'});
+        const result = spawnSync(process.execPath, [join(root, 'scripts/worker.mjs'), ...args], {
+            encoding: 'utf8',
+            env: { ...process.env, WORKERS_CI: '1', ...env },
+        });
         return {root, worker, status: result.status, stderr: result.stderr, child: result.status === 0 ? JSON.parse(result.stdout) : null};
     } finally {
         rmSync(root, {recursive: true, force: true});

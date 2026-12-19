@@ -27,10 +27,46 @@
         id="main-sidebar"
         class="aside"
         :class="uiStore.asideShow ? 'aside-show' : 'el-aside-hide'"
-        :inert="!uiStore.asideShow"
-        :aria-hidden="!uiStore.asideShow"
       >
-        <Transition name="aside-swap" mode="out-in">
+        <div v-if="!uiStore.asideShow && !isMobile" class="aside-rail" role="navigation" :aria-label="$t('mailSection')">
+          <el-tooltip :content="$t('composeNewMail')" placement="right">
+            <button type="button" class="rail-btn rail-compose" v-perm="'email:send'" @click="openWriteFromFab" :aria-label="$t('composeNewMail')">
+              <Icon icon="solar:pen-new-square-linear" width="19" height="19" />
+            </button>
+          </el-tooltip>
+          <el-tooltip :content="$t('inbox')" placement="right">
+            <button type="button" class="rail-btn" :class="{ active: ['email', 'star', 'content'].includes(route.name) }" @click="router.push({ name: 'email' })" :aria-label="$t('inbox')">
+              <Icon icon="solar:mailbox-linear" width="18" height="18" />
+            </button>
+          </el-tooltip>
+          <el-tooltip :content="$t('sent')" placement="right">
+            <button type="button" class="rail-btn" v-perm="'email:send'" :class="{ active: route.name === 'send' }" @click="router.push({ name: 'send' })" :aria-label="$t('sent')">
+              <Icon icon="solar:plain-2-linear" width="18" height="18" />
+            </button>
+          </el-tooltip>
+          <el-tooltip :content="$t('drafts')" placement="right">
+            <button type="button" class="rail-btn" v-perm="'email:send'" :class="{ active: route.name === 'draft' }" @click="router.push({ name: 'draft' })" :aria-label="$t('drafts')">
+              <Icon icon="solar:document-text-linear" width="18" height="18" />
+            </button>
+          </el-tooltip>
+          <el-tooltip :content="$t('contacts')" placement="right">
+            <button type="button" class="rail-btn" :class="{ active: route.name === 'contact' }" @click="router.push({ name: 'contact' })" :aria-label="$t('contacts')">
+              <Icon icon="solar:users-group-rounded-linear" width="18" height="18" />
+            </button>
+          </el-tooltip>
+          <el-tooltip :content="$t('trash')" placement="right">
+            <button type="button" class="rail-btn" v-perm="'email:delete'" :class="{ active: route.name === 'trash' }" @click="router.push({ name: 'trash' })" :aria-label="$t('trash')">
+              <Icon icon="solar:trash-bin-trash-linear" width="18" height="18" />
+            </button>
+          </el-tooltip>
+          <div class="rail-spacer"></div>
+          <el-tooltip :content="$t('settings')" placement="right">
+            <button type="button" class="rail-btn" :class="{ active: isSettingsRoute }" @click="router.push({ name: 'setting' })" :aria-label="$t('settings')">
+              <Icon icon="solar:settings-minimalistic-linear" width="18" height="18" />
+            </button>
+          </el-tooltip>
+        </div>
+        <Transition v-else name="aside-swap" mode="out-in">
           <SettingsAside v-if="isSettingsRoute" key="settings" />
           <Aside v-else key="main" />
         </Transition>
@@ -43,6 +79,16 @@
       <el-main class="main-container">
         <Main />
       </el-main>
+      <button
+        v-if="showMobileFab"
+        type="button"
+        class="mobile-compose-fab"
+        v-perm="'email:send'"
+        :aria-label="$t('composeNewMail')"
+        @click="openWriteFromFab"
+      >
+        <Icon icon="solar:pen-new-square-linear" width="22" height="22" />
+      </button>
     </div>
   </div>
   <writer ref="writerRef" />
@@ -59,7 +105,8 @@ import { normalizeBrand } from '@/utils/brand.js'
 import Main from '@/layout/main/index.vue'
 import ShortcutsHelpModal from '@/components/ShortcutsHelpModal.vue'
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { Icon } from '@iconify/vue'
 import { useUiStore } from "@/store/ui.js";
 import writer from '@/layout/write/index.vue'
 
@@ -67,16 +114,23 @@ const uiStore = useUiStore();
 const settingStore = useSettingStore();
 const brand = computed(() => normalizeBrand(settingStore.settings));
 const route = useRoute();
+const router = useRouter();
 const writerRef = ref({})
 const isMobile = ref(window.innerWidth < 1025)
 const isSettingsRoute = computed(() => ['sys-setting', 'setting'].includes(route.name))
+const showMobileFab = computed(() => isMobile.value && ['email', 'star', 'send', 'draft'].includes(route.name))
+
+function openWriteFromFab() {
+  const target = uiStore.writerRef?.value || uiStore.writerRef || writerRef.value
+  target?.open?.()
+}
 
 let touchStartX = 0;
 let touchStartY = 0;
 let isTrackingTouch = false;
 
 const handleTouchStart = (e) => {
-  if (!isMobile.value) return;
+  if (!isMobile.value || route.name === 'content') return;
   if (!e.touches || e.touches.length !== 1) return;
 
   touchStartX = e.touches[0].clientX;
@@ -252,8 +306,72 @@ $ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .el-aside-hide {
-  opacity: 0;
-  pointer-events: none;
+  opacity: 1;
+}
+
+.aside-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 8px 0 12px;
+  box-sizing: border-box;
+  .rail-spacer {
+    flex: 1;
+  }
+  .rail-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all var(--motion-fast) var(--ease-standard);
+    &:hover {
+      background: var(--base-fill);
+      color: var(--text-strong);
+    }
+    &.active {
+      background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+      border-color: color-mix(in srgb, var(--accent) 25%, transparent);
+      color: var(--accent);
+    }
+    &.rail-compose {
+      background: var(--accent);
+      color: #ffffff;
+      margin-bottom: 6px;
+      &:hover {
+        opacity: 0.92;
+      }
+    }
+  }
+}
+
+.mobile-compose-fab {
+  position: fixed;
+  right: 18px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  z-index: 90;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  border: none;
+  background: var(--accent);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 38%, transparent);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+  &:active {
+    transform: scale(0.94);
+  }
 }
 
 .aside-show {

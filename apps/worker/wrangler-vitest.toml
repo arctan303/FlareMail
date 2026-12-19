@@ -13,53 +13,18 @@ binding = "kv"
 id = "00000000000000000000000000000001"
 
 [[ratelimits]]
-name = "LOGIN_RATE_LIMITER"
+name = "AUTH_RATE_LIMITER"
 namespace_id = "1001"
 simple = { limit = 10000, period = 60 }
 
 [[ratelimits]]
-name = "SETUP_RATE_LIMITER"
-namespace_id = "1003"
-simple = { limit = 10000, period = 60 }
-
-[[ratelimits]]
-name = "SETUP_STATUS_RATE_LIMITER"
-namespace_id = "1009"
-simple = { limit = 300, period = 60 }
-
-[[ratelimits]]
-name = "EMAIL_RATE_LIMITER"
-namespace_id = "1004"
-simple = { limit = 10000, period = 60 }
-
-[[ratelimits]]
 name = "SEND_RATE_LIMITER"
-namespace_id = "1005"
+namespace_id = "1002"
 simple = { limit = 10000, period = 60 }
 
 [[ratelimits]]
-name = "OAUTH_START_RATE_LIMITER"
-namespace_id = "1006"
-simple = { limit = 10000, period = 60 }
-
-[[ratelimits]]
-name = "OAUTH_CALLBACK_RATE_LIMITER"
-namespace_id = "1007"
-simple = { limit = 10000, period = 60 }
-
-[[ratelimits]]
-name = "OAUTH_BIND_RATE_LIMITER"
-namespace_id = "1008"
-simple = { limit = 10000, period = 60 }
-
-[[ratelimits]]
-name = "CLI_RATE_LIMITER"
-namespace_id = "1013"
-simple = { limit = 10000, period = 60 }
-
-[[ratelimits]]
-name = "BRAND_ASSET_RATE_LIMITER"
-namespace_id = "1014"
+name = "API_RATE_LIMITER"
+namespace_id = "1003"
 simple = { limit = 10000, period = 60 }
 
 [[r2_buckets]]

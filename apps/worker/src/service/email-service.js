@@ -277,11 +277,11 @@ const emailService = {
 			.run();
 	},
 
-	async receive(c, params, cidAttList, r2domain) {
+	async receive(c, params, cidAttList) {
 		const { replyTo, ...emailParams } = params;
 		// Bcc is envelope-only recipient information, never part of a received copy.
 		emailParams.bcc = '[]';
-		emailParams.content = sanitizeEmailHtml(this.imgReplace(emailParams.content, cidAttList, r2domain));
+		emailParams.content = sanitizeEmailHtml(this.imgReplace(emailParams.content, cidAttList));
 		const normalizedReplyTo = this.normalizeReplyTo(replyTo);
 		let row;
 		if (await this.hasReplyToColumn(c)) {
@@ -307,7 +307,7 @@ const emailService = {
 		const saved = splitSavedAttachments(rawParams.attachments);
 		const params = normalizeSendParams(saved ? { ...rawParams, attachments: saved.uploaded } : rawParams);
 		let { accountId, name, sendType, emailId, receiveEmail, cc, bcc, allRecipients, text, content, subject, attachments, requestId } = params;
-		const { resendTokens, r2Domain, send } = await settingService.query(c);
+		const { resendTokens, send } = await settingService.query(c);
 		if (send === settingConst.send.CLOSE) throw new BizError(t('disabledSend'), 403);
 
 		const userRow = await userService.selectById(c, userId);
@@ -359,7 +359,7 @@ const emailService = {
 			...item,
 			contentId: `<${String(item.contentId || '').replace(/^<|>$/g, '')}>`,
 		}));
-		const storedHtml = sanitizeEmailHtml(this.imgReplace(html, storedImages, r2Domain));
+		const storedHtml = sanitizeEmailHtml(this.imgReplace(html, storedImages));
 		const recipient = receiveEmail.map(address => ({ address, name: '' }));
 		const emailData = {
 			sendEmail: accountRow.email,
@@ -567,12 +567,11 @@ const emailService = {
 		}
 	},
 
-	imgReplace(content, cidAttList, r2domain) {
+	imgReplace(content, cidAttList) {
 		if (!content) return '';
 
 		const { document } = parseHTML(content);
 		const images = Array.from(document.querySelectorAll('img'));
-		const legacyDomain = domainUtils.toOssDomain(r2domain);
 		const useAtts = [];
 
 		for (const img of images) {
@@ -585,10 +584,6 @@ const emailService = {
 					img.setAttribute('src', '{{domain}}' + cidAtt.key);
 					useAtts.push(cidAtt);
 				}
-			}
-
-			if (legacyDomain && src && src.startsWith(legacyDomain + '/')) {
-				img.setAttribute('src', src.replace(legacyDomain + '/', '{{domain}}'));
 			}
 		}
 
@@ -1095,6 +1090,58 @@ const emailService = {
 		await orm(c).delete(email).where(deleteCondition).run();
 		await attService.deleteAttByEmailIds(c, emailIds);
 		return { deletedCount: emailIds.length };
+	},
+
+	async getRaw(c, emailId, userId) {
+		const id = Number(emailId);
+		if (!Number.isSafeInteger(id) || id <= 0) {
+			throw new BizError('Invalid email ID.', 400);
+		}
+		const row = await c.env.db.prepare(`
+			SELECT email_id AS emailId, send_email AS sendEmail, name, to_email AS toEmail,
+				to_name AS toName, subject, text, content, cc, recipient, in_reply_to AS inReplyTo,
+				relation, message_id AS messageId, raw_headers AS rawHeaders, create_time AS createTime
+			FROM email
+			WHERE email_id = ? AND user_id = ? AND is_del = 0 AND status <> 6
+		`).bind(id, userId).first();
+		if (!row) {
+			throw new BizError('Message not found.', 404);
+		}
+		const sanitizeHeader = value => String(value ?? '').replace(/[\r\n]+/g, ' ').trim();
+		let headers = String(row.rawHeaders || '').trim();
+		if (!headers) {
+			const fallback = [];
+			if (row.sendEmail) {
+				fallback.push(`From: ${row.name ? `"${sanitizeHeader(row.name).replace(/"/g, '\\"')}" <${sanitizeHeader(row.sendEmail)}>` : sanitizeHeader(row.sendEmail)}`);
+			}
+			if (row.toEmail) {
+				fallback.push(`To: ${row.toName ? `"${sanitizeHeader(row.toName).replace(/"/g, '\\"')}" <${sanitizeHeader(row.toEmail)}>` : sanitizeHeader(row.toEmail)}`);
+			}
+			try {
+				const ccList = JSON.parse(row.cc || '[]');
+				if (Array.isArray(ccList) && ccList.length > 0) {
+					const formattedCc = ccList.map(item => sanitizeHeader(typeof item === 'string' ? item : item?.address)).filter(Boolean);
+					if (formattedCc.length > 0) fallback.push(`Cc: ${formattedCc.join(', ')}`);
+				}
+			} catch {}
+			if (row.subject) fallback.push(`Subject: ${sanitizeHeader(row.subject)}`);
+			if (row.createTime) fallback.push(`Date: ${sanitizeHeader(row.createTime)}`);
+			if (row.messageId) fallback.push(`Message-ID: ${sanitizeHeader(row.messageId)}`);
+			if (row.inReplyTo) fallback.push(`In-Reply-To: ${sanitizeHeader(row.inReplyTo)}`);
+			if (row.relation) fallback.push(`References: ${sanitizeHeader(row.relation)}`);
+			headers = fallback.join('\r\n');
+		}
+		const body = row.text ? String(row.text) : String(row.content || '');
+		const contentType = row.text ? 'text/plain; charset=UTF-8' : 'text/html; charset=UTF-8';
+		const emlLines = [headers];
+		if (!/^mime-version:/im.test(headers)) emlLines.push('MIME-Version: 1.0');
+		if (!/^content-type:/im.test(headers)) emlLines.push(`Content-Type: ${contentType}`);
+		emlLines.push('', body);
+		return {
+			emailId: row.emailId,
+			headers,
+			eml: emlLines.join('\r\n'),
+		};
 	}
 };
 

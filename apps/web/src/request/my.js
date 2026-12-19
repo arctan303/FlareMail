@@ -5,8 +5,6 @@ export {
     resetPassword,
     setForward,
     setUserLocale,
-    genCliToken,
-    revokeCliToken,
     cliTokenList,
     createCliToken,
     revokeCliTokenById,

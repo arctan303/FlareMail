@@ -17,6 +17,10 @@
             <Icon icon="solar:letter-opened-linear" width="15" height="15" />
             <span>{{ $t('markAsReadBatch') }}</span>
           </button>
+          <button class="batch-action-btn" @click="handleBatchUnread" :title="$t('markAsUnread')" v-if="shouldShowUnread && props.emailUnread">
+            <Icon icon="solar:letter-unread-linear" width="15" height="15" />
+            <span>{{ $t('markAsUnread') }}</span>
+          </button>
           <button class="batch-action-btn" @click="handleStar" :title="$t('markAsStarred')" v-if="props.showStar">
             <Icon icon="solar:star-linear" width="15" height="15" />
             <span>{{ $t('markAsStarred') }}</span>
@@ -61,8 +65,8 @@
       <div v-if="listTruncated" class="list-notice">{{ $t('conversationListPartial') }}</div>
       <div class="mail-page-rows" v-if="!loading && displayEmails.length > 0">
             <div v-for="(item, index) in displayEmails"
-                 :class="['email-row', props.type, { 'is-unread-row': item.unread === EmailUnreadEnum.UNREAD && shouldShowUnread }]"
-                 :key="item.conversationId || item.emailId || item.draftId" :data-checked="item.checked" :data-email-id="item.emailId"
+                 :class="['email-row', props.type, { 'is-unread-row': item.unread === EmailUnreadEnum.UNREAD && shouldShowUnread, 'is-focused-row': index === focusedIndex }]"
+                 :key="item.conversationId || item.emailId || item.draftId" :data-checked="item.checked" :data-email-id="item.emailId" :data-row-index="index"
                  tabindex="0" role="link" :aria-label="conversationView ? (conversationSubject(item.subject) || $t('noSubjectParens')) : (item.subject || $t('noSubjectParens'))"
                  @keydown.enter.self="jumpDetails(item)" @click="jumpDetails(item)"
                  @contextmenu="handleContextmenu($event, item)">
@@ -95,6 +99,7 @@
               <div class="hover-actions" @click.stop>
                 <button v-if="item.code" class="hover-action-btn" @click.stop="copyCode(item.code)" :title="$t('copyCode')"><Icon icon="solar:copy-linear" width="17" /></button>
                 <button v-if="item.unread === EmailUnreadEnum.UNREAD && shouldShowUnread && props.emailRead" class="hover-action-btn" @click.stop="emailRead(item)" :title="$t('markAsRead')"><Icon icon="solar:letter-opened-linear" width="17" /></button>
+                <button v-else-if="item.unread === EmailUnreadEnum.READ && shouldShowUnread && props.emailUnread" class="hover-action-btn" @click.stop="emailUnread(item)" :title="$t('markAsUnread')"><Icon icon="solar:letter-unread-linear" width="17" /></button>
                 <button class="hover-action-btn danger" @click.stop="rightDelete(item)" :title="$t('deleteMail')"><Icon icon="solar:trash-bin-trash-linear" width="17" /></button>
               </div>
             </div>
@@ -160,6 +165,8 @@ import { EmailUnreadEnum } from "@/enums/index.js";
 import { Icon } from "@iconify/vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { emailUnread as apiEmailUnread } from "@/request/email.js";
+import { trashRestore } from "@/request/mail-recovery.js";
+import { registerShortcut, unregisterShortcut } from "@/utils/shortcuts.js";
 import { applyConversationRead, conversationMemberIds, conversationSubject } from '@/utils/mail-conversation.js';
 import { mailSnippet } from '@/utils/mail-snippet.js';
 
@@ -264,7 +271,60 @@ const dropdownShow = ref(false);
 const rightClickEmail = ref({});
 const checkedEmailCount = ref(0);
 const starringId = ref(null);
+const focusedIndex = ref(-1);
 let timer = null;
+let shortcutsActive = false;
+
+function registerListShortcuts() {
+  if (shortcutsActive) return;
+  shortcutsActive = true;
+  const isDialogOpen = () => !!document.querySelector('.el-dialog__wrapper:not([style*="display: none"]), .el-message-box__wrapper:not([style*="display: none"])');
+  registerShortcut('j', () => {
+    if (isDialogOpen() || !displayEmails.length) return;
+    focusedIndex.value = Math.min(displayEmails.length - 1, focusedIndex.value < 0 ? 0 : focusedIndex.value + 1);
+    scrollToFocusedRow();
+  });
+  registerShortcut('k', () => {
+    if (isDialogOpen() || !displayEmails.length) return;
+    focusedIndex.value = Math.max(0, focusedIndex.value <= 0 ? 0 : focusedIndex.value - 1);
+    scrollToFocusedRow();
+  });
+  registerShortcut('enter', (event) => {
+    if (isDialogOpen() || focusedIndex.value < 0 || focusedIndex.value >= displayEmails.length) return;
+    if (event.target?.closest?.('.email-row')) return;
+    event.preventDefault();
+    jumpDetails(displayEmails[focusedIndex.value]);
+  });
+  registerShortcut('s', () => {
+    if (isDialogOpen() || !props.allowStar || !props.showStar || props.type === 'draft') return;
+    if (focusedIndex.value < 0 || focusedIndex.value >= displayEmails.length) return;
+    starChange(displayEmails[focusedIndex.value]);
+  });
+  const onDeleteKey = () => {
+    if (isDialogOpen()) return;
+    if (selectedMailsCount.value > 0) {
+      handleDelete();
+      return;
+    }
+    if (focusedIndex.value < 0 || focusedIndex.value >= displayEmails.length) return;
+    rightDelete(displayEmails[focusedIndex.value]);
+  };
+  registerShortcut('d', onDeleteKey);
+  registerShortcut('delete', onDeleteKey);
+}
+
+function unregisterListShortcuts() {
+  if (!shortcutsActive) return;
+  shortcutsActive = false;
+  ['j', 'k', 'enter', 's', 'd', 'delete'].forEach(key => unregisterShortcut(key));
+}
+
+function scrollToFocusedRow() {
+  nextTick(() => {
+    const el = scroll.value?.querySelector?.(`[data-row-index="${focusedIndex.value}"]`);
+    el?.scrollIntoView?.({ block: 'nearest' });
+  });
+}
 
 const position = ref(DOMRect.fromRect({ x: 0, y: 0 }));
 const triggerRef = ref({
@@ -300,6 +360,7 @@ defineExpose({
 });
 
 onActivated(() => {
+  registerListShortcuts();
   requestAnimationFrame(() => {
     if (scroll.value) scroll.value.scrollTop = scrollTop;
     if (props.type === 'email' && activeFilter.value === 'unread' && emailList.some(item => item.unread !== EmailUnreadEnum.UNREAD)) schedulePageReload();
@@ -307,6 +368,7 @@ onActivated(() => {
 });
 
 onMounted(() => {
+  registerListShortcuts();
   window.addEventListener('beforeunload', flushPendingRead);
   timer = setInterval(() => {
     emailList.forEach(email => {
@@ -316,11 +378,13 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  unregisterListShortcuts();
   flushPendingRead();
   window.removeEventListener('beforeunload', flushPendingRead);
 });
 
 onDeactivated(() => {
+  unregisterListShortcuts();
   flushPendingRead();
 });
 
@@ -359,12 +423,7 @@ watch(() => [route.name, route.query.filter], ([name, filter], [previousName, pr
 // Filtering and search are applied before pagination by each data source.
 const displayEmails = computed(() => emailList);
 
-const itemHeight = computed(() => {
-  if (props.type === 'all-email') {
-    return isCompact.value ? 104 : 76;
-  }
-  return isCompact.value ? 64 : 36;
-});
+const itemHeight = computed(() => isCompact.value ? 64 : 36);
 
 watch(
   () => emailList.map(item => item.checked),
@@ -630,6 +689,14 @@ const handleRead = () => {
   triggerReadWithUndo(rows, true);
 };
 
+const handleBatchUnread = () => {
+  const rows = getSelectedMails();
+  if (!rows.length) return;
+  rows.forEach(row => { row.checked = false; });
+  updateCheckStatus();
+  emailUnread(rows);
+};
+
 const showDelete = computed(() => props.type === 'draft');
 
 const handleStar = async () => {
@@ -738,6 +805,37 @@ function applyReadState(emailId, read) {
   }
 }
 
+function showUndoDeleteToast(affectedIds) {
+  let msgInstance = null;
+  let undone = false;
+  const label = affectedIds.length > 1
+    ? t('movedToTrashCount', { count: affectedIds.length })
+    : t('movedToTrashMsg');
+  msgInstance = ElMessage({
+    duration: 5000,
+    customClass: 'undo-toast-msg',
+    message: h('div', { class: 'undo-toast-inner' }, [
+      h('span', { class: 'undo-toast-text' }, label),
+      h('button', {
+        class: 'undo-toast-btn',
+        onClick: async () => {
+          if (undone) return;
+          undone = true;
+          msgInstance?.close();
+          try {
+            await trashRestore(affectedIds);
+            ElMessage({ message: t('restoredFromTrashMsg'), type: 'success', plain: true });
+            schedulePageReload();
+          } catch (err) {
+            console.error(err);
+            ElMessage({ message: err?.message || t('restoreFailedMsg'), type: 'error', plain: true });
+          }
+        }
+      }, t('undo'))
+    ])
+  });
+}
+
 function rightDelete(emailId) {
   flushPendingRead();
   if (props.type === 'draft') {
@@ -751,25 +849,20 @@ function rightDelete(emailId) {
   const deleteIds = props.conversationView && row ? conversationMemberIds(row) : [typeof emailId === 'object' ? emailId.emailId : emailId];
   const scope = { ...props.conversationScope };
   const deleteAction = () => props.conversationView ? props.conversationAction?.('delete', [row.emailId], scope) : props.emailDelete(deleteIds);
-  if (props.type === 'all-email') {
-    ElMessageBox.confirm(t('delOneEmailConfirm'), {
-      confirmButtonText: t('confirm'),
-      cancelButtonText: t('cancel'),
-      type: 'warning'
-    }).then(() => {
-      deleteAction().then(result => {
-        const affected = result?.emailIds || deleteIds;
-        ElMessage({ message: t('delSuccessMsg'), type: 'success', plain: true });
-        emailStore.deleteIds = affected;
-        schedulePageReload();
-      }).catch(err => { console.error(err); schedulePageReload(); });
-    });
-    return;
+  // Immediately remove from list for responsive UX
+  const rowId = row?.emailId ?? (typeof emailId === 'object' ? emailId.emailId : emailId);
+  if (rowId != null) {
+    const idx = emailList.findIndex(item => item.emailId === rowId);
+    if (idx > -1) {
+      emailList.splice(idx, 1);
+      total.value = Math.max(0, total.value - 1);
+      if (focusedIndex.value >= emailList.length) focusedIndex.value = emailList.length - 1;
+    }
   }
   deleteAction().then(result => {
     const affected = result?.emailIds || deleteIds;
-    ElMessage({ message: t('delSuccessMsg'), type: 'success', plain: true });
     emailStore.deleteIds = affected;
+    showUndoDeleteToast(affected);
     schedulePageReload();
   }).catch(err => { console.error(err); schedulePageReload(); });
 }
@@ -790,27 +883,35 @@ async function copyCode(code) {
 
 function handleDelete() {
   flushPendingRead();
-  ElMessageBox.confirm(t('delEmailsConfirm'), {
-    confirmButtonText: t('confirm'),
-    cancelButtonText: t('cancel'),
-    type: 'warning'
-  }).then(() => {
-    if (props.type === 'draft') {
+  if (props.type === 'draft') {
+    ElMessageBox.confirm(t('delEmailsConfirm'), {
+      confirmButtonText: t('confirm'),
+      cancelButtonText: t('cancel'),
+      type: 'warning'
+    }).then(() => {
       const draftIds = getSelectedDraftsIds();
       emit('delete-draft', draftIds);
-      return;
-    }
-    const selected = getSelectedMails();
-    const emailIds = props.conversationView ? selected.map(item => item.emailId) : getSelectedMailsIds();
-    const scope = { ...props.conversationScope };
-    const operation = props.conversationView ? props.conversationAction?.('delete', emailIds, scope) : props.emailDelete(emailIds);
-    operation.then(result => {
-      const affected = result?.emailIds || emailIds;
-      ElMessage({ message: t('delSuccessMsg'), type: 'success', plain: true });
-      emailStore.deleteIds = affected;
-      schedulePageReload();
-    }).catch(err => { console.error(err); schedulePageReload(); });
-  });
+    }).catch(() => {});
+    return;
+  }
+  const selected = getSelectedMails();
+  if (!selected.length) return;
+  const emailIds = props.conversationView ? selected.map(item => item.emailId) : getSelectedMailsIds();
+  const deleteIds = props.conversationView ? selected.flatMap(item => conversationMemberIds(item)) : emailIds;
+  const scope = { ...props.conversationScope };
+  const selectedSet = new Set(emailIds);
+  // Immediately remove from list
+  const remaining = emailList.filter(item => !selectedSet.has(item.emailId));
+  total.value = Math.max(0, total.value - (emailList.length - remaining.length));
+  emailList.splice(0, emailList.length, ...remaining);
+  updateCheckStatus();
+  const operation = props.conversationView ? props.conversationAction?.('delete', emailIds, scope) : props.emailDelete(emailIds);
+  operation.then(result => {
+    const affected = result?.emailIds || deleteIds;
+    emailStore.deleteIds = affected;
+    showUndoDeleteToast(affected);
+    schedulePageReload();
+  }).catch(err => { console.error(err); schedulePageReload(); });
 }
 
 function deleteEmail(emailIds) {

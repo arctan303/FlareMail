@@ -21,11 +21,10 @@ function createTestContext() {
 }
 
 async function createTestUser(email, password) {
-	const salt = `salt-${email}`;
-	const hash = await cryptoUtils.genHashPassword(password, salt);
+	const { hash, salt } = await cryptoUtils.hashPassword(password);
 	const inserted = await env.db.prepare(
-		'INSERT INTO user (email, password, salt, cli_token) VALUES (?, ?, ?, ?) RETURNING user_id AS userId',
-	).bind(email, hash, salt, '').first();
+		'INSERT INTO user (email, password, salt) VALUES (?, ?, ?) RETURNING user_id AS userId',
+	).bind(email, hash, salt).first();
 	await env.db.prepare('INSERT INTO account (email, user_id) VALUES (?, ?)').bind(email, inserted.userId).run();
 	return inserted.userId;
 }
@@ -41,7 +40,7 @@ async function api(path, options = {}, runtimeEnv = env) {
 async function loginUser(email, password) {
 	const loginEnv = {
 		...env,
-		LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+		AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 	};
 	const response = await api('/api/login', {
 		method: 'POST',

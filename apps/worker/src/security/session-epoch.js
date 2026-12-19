@@ -7,7 +7,7 @@ export async function sessionEpochColumns(c) {
 	const columns = await c.env.db.prepare("PRAGMA table_info('user')").all();
 	const names = new Set((columns.results || []).map(column => column.name));
 	const revocations = !!await c.env.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_revocation'").first();
-	const migrated = revocations && !!await c.env.db.prepare('SELECT version FROM schema_migrations WHERE version = 326').first();
+	const migrated = revocations && !!await c.env.db.prepare('SELECT version FROM schema_migrations WHERE version >= 326 LIMIT 1').first();
 	return { epoch: names.has('session_epoch'), preserved: names.has('preserved_session_hash'), revocations, migrated };
 }
 

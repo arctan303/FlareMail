@@ -108,13 +108,6 @@
                 </div>
               </div>
             </div>
-
-            <div class="info-callout" style="margin-top: 12px;">
-              <Icon icon="solar:shield-check-linear" width="15" height="15" class="callout-icon" />
-              <div class="callout-content">
-                <p>{{ $t('sysBrandCopyDefaultHint') }}</p>
-              </div>
-            </div>
           </div>
         </details>
       </div>
@@ -157,22 +150,11 @@ const defaultCopy = computed(() => defaultLoginCopy())
 const isCopyOpen = ref(false)
 // Both maps hold translated labels, so they have to follow a language switch.
 const copyFields = computed(() => [
-  { key: 'subtitle', label: t('sysCopySubtitle'), max: 80 },
-  { key: 'slogan', label: t('sysCopySlogan'), max: 160, multiline: true },
-  { key: 'quoteLead', label: t('sysCopyQuoteLead'), max: 160 },
-  { key: 'quoteBody', label: t('sysCopyQuoteBody'), max: 500, multiline: true },
-  { key: 'sealText', label: t('sysCopySealText'), max: 16 },
-  { key: 'footerText', label: t('sysCopyFooterText'), max: 80 },
-  { key: 'stampText', label: t('sysCopyStampText'), max: 80 },
   { key: 'cardTitle', label: t('sysCopyCardTitle'), max: 40 },
   { key: 'cardSubtitle', label: t('sysCopyCardSubtitle'), max: 80 },
 ])
 const copyFieldMap = computed(() => Object.fromEntries(copyFields.value.map(field => [field.key, field])))
 const copyGroups = computed(() => [
-  { title: t('sysCopyGroupBrandLine'), fields: ['subtitle'] },
-  { title: t('sysCopyGroupHero'), fields: ['slogan'] },
-  { title: t('sysCopyGroupQuote'), fields: ['quoteLead', 'quoteBody'] },
-  { title: t('sysCopyGroupSignature'), fields: ['sealText', 'footerText', 'stampText'] },
   { title: t('sysCopyGroupCard'), fields: ['cardTitle', 'cardSubtitle'] },
 ])
 

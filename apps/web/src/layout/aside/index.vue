@@ -53,6 +53,7 @@
               <Icon icon="solar:document-text-linear" width="16" height="16" />
             </div>
             <span class="nav-label">{{ $t('drafts') }}</span>
+            <span v-if="draftCount > 0" class="nav-count-badge">{{ draftCount }}</span>
           </div>
 
 
@@ -74,21 +75,6 @@
 
           <template v-if="hasPerm(['user:query','setting:query'])">
             <div class="nav-section-divider"></div>
-            <div class="nav-section-header">
-              <span>{{ $t('manage') }}</span>
-            </div>
-
-            <div
-              class="nav-item"
-              :class="{ active: route.meta.name === 'user' || route.name === 'user' }"
-              @click="nav('user')"
-              v-perm="'user:query'"
-            >
-              <div class="nav-icon-box">
-                <Icon icon="solar:user-id-linear" width="16" height="16" />
-              </div>
-              <span class="nav-label">{{ $t('allUsers') }}</span>
-            </div>
 
             <div
               class="nav-item"
@@ -101,6 +87,20 @@
               </div>
               <span class="nav-label">{{ $t('SystemSettings') }}</span>
             </div>
+
+            <details class="nav-more-group" v-perm="'user:query'" :open="route.meta.name === 'user' || route.name === 'user'">
+              <summary class="nav-more-summary">{{ $t('manage') }}</summary>
+              <div
+                class="nav-item nav-sub-item"
+                :class="{ active: route.meta.name === 'user' || route.name === 'user' }"
+                @click="nav('user')"
+              >
+                <div class="nav-icon-box">
+                  <Icon icon="solar:user-id-linear" width="16" height="16" />
+                </div>
+                <span class="nav-label">{{ $t('allUsers') }}</span>
+              </div>
+            </details>
           </template>
         </div>
       </div>
@@ -111,15 +111,37 @@
 </template>
 
 <script setup>
+import { onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Icon } from "@iconify/vue";
 import { useUiStore } from "@/store/ui.js";
+import { userDraftStore } from "@/store/draft.js";
 import { hasPerm } from "@/perm/perm.js";
+import db from "@/db/db.js";
 import UserProfileFooter from "./components/UserProfileFooter.vue";
 
 const uiStore = useUiStore();
+const draftStore = userDraftStore();
 const router = useRouter();
 const route = useRoute();
+const draftCount = ref(0);
+
+async function refreshDraftCount() {
+  const database = db.value;
+  if (!database?.userId) {
+    draftCount.value = 0;
+    return;
+  }
+  try {
+    const list = await database.draft.toArray();
+    if (database === db.value) draftCount.value = list.length;
+  } catch {
+    draftCount.value = 0;
+  }
+}
+
+onMounted(refreshDraftCount);
+watch([() => draftStore.refreshList, () => db.value?.userId], refreshDraftCount);
 
 function closeAsideIfMobile() {
   if (window.innerWidth < 1025) {
@@ -208,6 +230,29 @@ function openWriteModal() {
   margin: 8px 10px;
 }
 
+.nav-more-group {
+  margin-top: 2px;
+  .nav-more-summary {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+    padding: 6px 10px 4px;
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+    &::before {
+      content: '▸';
+      display: inline-block;
+      margin-right: 5px;
+      transition: transform 0.15s ease;
+    }
+  }
+  &[open] .nav-more-summary::before {
+    transform: rotate(90deg);
+  }
+}
+
 .nav-item {
   display: flex;
   align-items: center;
@@ -240,6 +285,18 @@ function openWriteModal() {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .nav-count-badge {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    text-align: center;
+    background: color-mix(in srgb, var(--muted) 16%, transparent);
+    color: var(--muted);
   }
 
   &:hover {

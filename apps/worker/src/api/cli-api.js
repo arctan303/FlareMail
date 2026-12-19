@@ -59,7 +59,7 @@ async function readUploadFiles(c) {
 
 // GET /cli/accounts
 app.get('/cli/accounts', async (c) => {
-	await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-accounts', 120);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-accounts', 120);
 	const userId = userContext.getUserId(c);
 	const list = await accountService.list(c, { size: 50 }, userId);
 	return c.json(result.ok(list.map(a => ({
@@ -71,21 +71,21 @@ app.get('/cli/accounts', async (c) => {
 
 // GET /cli/overview
 app.get('/cli/overview', async (c) => {
-	await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-overview', 120);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-overview', 120);
 	const userId = userContext.getUserId(c);
 	return c.json(result.ok(await cliService.overview(c, userId)));
 });
 
 // GET /cli/emails?page=1&size=20&accountId=1&q=keyword&type=0&unread=true&hasAtt=true&afterId=0
 app.get('/cli/emails', async (c) => {
-	await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-emails', 120);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-emails', 120);
 	const userId = userContext.getUserId(c);
 	return c.json(result.ok(await cliService.listEmails(c, userId, c.req.query())));
 });
 
 // GET /cli/emails/:id
 app.get('/cli/emails/:id', async (c) => {
-	await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-email-detail', 120);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-email-detail', 120);
 	const userId = userContext.getUserId(c);
 	return c.json(result.ok(await cliService.getEmail(c, userId, c.req.param('id'))));
 });
@@ -108,7 +108,7 @@ app.post('/cli/emails/:id/reply', async (c) => {
 
 // PUT /cli/emails/:id/read (optional { unread: true } marks it unread again)
 app.put('/cli/emails/:id/read', async (c) => {
-	await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-email-read', 120);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-email-read', 120);
 	const userId = userContext.getUserId(c);
 	const rawBody = new TextDecoder().decode(await readLimitedBytes(c, 4096));
 	let params = null;
@@ -129,7 +129,7 @@ app.put('/cli/emails/:id/read', async (c) => {
 
 // DELETE /cli/emails/:id
 app.delete('/cli/emails/:id', async (c) => {
-	await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-email-delete', 120);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-email-delete', 120);
 	const userId = userContext.getUserId(c);
 	await cliService.deleteEmail(c, userId, c.req.param('id'));
 	return c.json(result.ok());
@@ -137,7 +137,7 @@ app.delete('/cli/emails/:id', async (c) => {
 
 // GET /cli/attachments?before=&q= - attachment library uploads
 app.get('/cli/attachments', async (c) => {
-	await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-attachment-list', 120);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-attachment-list', 120);
 	const userId = userContext.getUserId(c);
 	c.header('Cache-Control', 'private, no-store');
 	return c.json(result.ok(await cliService.listAttachments(c, userId, c.req.query())));
@@ -145,7 +145,7 @@ app.get('/cli/attachments', async (c) => {
 
 // POST /cli/attachments - multipart (repeated `file` fields) or JSON ({ files: [...] } or single file)
 app.post('/cli/attachments', async (c) => {
-	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'cli-attachment-upload', 60);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-attachment-upload', 60);
 	const userId = userContext.getUserId(c);
 	const files = await readUploadFiles(c);
 	const items = await cliService.uploadAttachments(c, userId, files);
@@ -155,7 +155,7 @@ app.post('/cli/attachments', async (c) => {
 
 // DELETE /cli/attachments/:id - removes a library upload (mail attachments are immutable)
 app.delete('/cli/attachments/:id', async (c) => {
-	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'cli-attachment-delete', 60);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-attachment-delete', 60);
 	const userId = userContext.getUserId(c);
 	await cliService.deleteAttachment(c, userId, c.req.param('id'));
 	return c.json(result.ok());

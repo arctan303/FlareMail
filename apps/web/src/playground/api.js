@@ -281,7 +281,7 @@ export function createPlaygroundApi(locale='zh') {
             if(seen.size>20)fail('收件人、抄送和密送合计最多20人。','To, Cc and Bcc can contain at most 20 recipients.');
             const account=required(myAccounts(),'accountId',d.accountId);
             const attachments=(d.attachments||[]).map(att=>{
-                const referenceId = att.attachmentId !== undefined ? att.attachmentId : att.savedAttachmentId;
+                const referenceId = att.attachmentId;
                 if (referenceId !== undefined) {
                     const saved = savedFiles.get(referenceId);
                     if (!saved) fail('常用附件已移除。', 'The saved attachment was removed.', 404);
@@ -331,8 +331,13 @@ export function createPlaygroundApi(locale='zh') {
         case 'PUT /my/forward': Object.assign(state.users[0],d);return {};
         case 'GET /my/cliTokens': return clone({upgradeRequired:false,limit:10,tokens:[]});
         case 'PUT /my/resetPassword': state.users[0].hasCliToken=false;return {};
-        case 'POST /my/genCliToken': state.users[0].hasCliToken=true;return {token:'sample-only-'+state.nextId+++'-not-a-real-token'};
-        case 'POST /my/revokeCliToken': state.users[0].hasCliToken=false;return {};
+        case 'PUT /account/signature': return {accountId:d.accountId,signature:String(d.signature||'')};
+        case 'POST /unmatched/promote': fail('体验站为只读演示，无法创建真实别名。','Read-only demo cannot promote aliases.');
+        case 'GET /email/raw': {
+            const sample = state.emails.find(e=>Number(e.emailId)===Number(p.emailId)) || state.emails[0];
+            const headers = `From: ${sample?.sendEmail||'sender@example.com'}\r\nTo: ${sample?.toEmail||'you@example.com'}\r\nSubject: ${sample?.subject||'Sample Message'}\r\nDate: ${sample?.createTime||now()}`;
+            return {emailId:Number(p.emailId),headers,eml:`${headers}\r\n\r\n${sample?.text||'Sample playground message.'}\r\n`};
+        }
         case 'GET /my/reauth/status': case 'GET /setting/confirmation/status': return {...clone(state.confirmation),valid:state.reauthUntil>Date.now()};
         case 'POST /my/reauth/password':
             if(!String(d.password||'').trim())fail('请输入任意非空示例密码。','Enter any non-empty sample password.');

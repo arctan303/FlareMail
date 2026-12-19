@@ -7,6 +7,7 @@ import cryptoUtils from '../src/utils/crypto-utils';
 import KvConst from '../src/const/kv-const';
 import oauthService from '../src/service/oauth-service';
 import userService from '../src/service/user-service';
+import cliTokenService from '../src/service/cli-token-service';
 import { markInstalled } from './installed-instance';
 
 const CLIENT_ID = 'test-client-id';
@@ -39,11 +40,10 @@ function b64url(bytes) {
 const textEncoder = new TextEncoder();
 
 async function createLegacyUser(email, password, isAdmin = false) {
-	const salt = `legacy-salt-${email}`;
-	const hash = await cryptoUtils.genHashPassword(password, salt);
+	const { hash, salt } = await cryptoUtils.hashPassword(password);
 	const inserted = await env.db.prepare(
-		'INSERT INTO user (email, password, salt, cli_token, is_admin) VALUES (?, ?, ?, ?, ?) RETURNING user_id AS userId',
-	).bind(email, hash, salt, '', isAdmin ? 1 : 0).first();
+		'INSERT INTO user (email, password, salt, is_admin) VALUES (?, ?, ?, ?) RETURNING user_id AS userId',
+	).bind(email, hash, salt, isAdmin ? 1 : 0).first();
 	await env.db.prepare('INSERT INTO account (email, user_id) VALUES (?, ?)').bind(email, inserted.userId).run();
 	return inserted.userId;
 }
@@ -59,7 +59,7 @@ async function api(path, options = {}, runtimeEnv = env, baseUrl = 'http://local
 async function login(email, password) {
 	const loginEnv = {
 		...env,
-		LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+		AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 	};
 	const response = await api('/api/login', {
 		method: 'POST',
@@ -94,15 +94,15 @@ async function reauthPassword(cookie, password) {
 		body: JSON.stringify({ password }),
 	}, {
 		...oauthEnv,
-		LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+		AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 	});
 }
 
 const oauthEnv = {
 	...env,
-	OAUTH_START_RATE_LIMITER: { limit: async () => ({ success: true }) },
-	OAUTH_CALLBACK_RATE_LIMITER: { limit: async () => ({ success: true }) },
-	OAUTH_BIND_RATE_LIMITER: { limit: async () => ({ success: true }) },
+	AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
+	AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
+	AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 };
 
 let testKeys;
@@ -111,7 +111,6 @@ let jwks;
 beforeAll(async () => {
 	await dbInit.migrate(createTestContext());
 	await markInstalled(env);
-	await env.db.prepare('UPDATE admin_confirmation SET enabled = 1, window_minutes = 1440 WHERE id = 1').run();
 	await createLegacyUser(env.FLAREMAIL_ADMIN_EMAIL, env.FLAREMAIL_ADMIN_PASSWORD, true);
 	testKeys = await crypto.subtle.generateKey(
 		{ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
@@ -424,13 +423,15 @@ describe('Google OAuth login and binding', () => {
 		const googleCookie = loginCallback.headers.get('set-cookie').split(';')[0];
 
 		const status = await (await api('/api/my/reauth/status', { headers: { Cookie: googleCookie } })).json();
-		expect(status.data).toEqual({ method: 'password', enabled: true, windowMinutes: 1440, revision: 0, valid: false, expiresAt: null });
-		const tokenResponse = await api('/api/my/genCliToken', {
+		expect(status.data).toEqual({ method: 'password', enabled: true, windowMinutes: 10, revision: 1, valid: false, expiresAt: null });
+		const tokenResponse = await api('/api/my/cliTokens', {
 			method: 'POST',
 			headers: {
 				Cookie: googleCookie,
 				Origin: 'http://localhost:8787',
+				'Content-Type': 'application/json',
 			},
+			body: JSON.stringify({ name: 'oauth-blocked', scopes: ['mail:read'] }),
 		});
 		expect(tokenResponse.status).toBe(428);
 	});
@@ -487,7 +488,6 @@ describe('Google OAuth login and binding', () => {
 	});
 
 	it.each([1, 0])('rejects an in-flight bind callback after the initiating session logs out (policy %s)', async enabled => {
-		await env.db.prepare('UPDATE admin_confirmation SET enabled = ? WHERE id = 1').bind(enabled).run();
 		await ensureGoogleConfigured(1);
 		const email = `oauth-bind-logout-${enabled}@example.com`;
 		const password = 'oauth-bind-logout-password';
@@ -509,7 +509,6 @@ describe('Google OAuth login and binding', () => {
 		expect(callback.headers.get('location')).toContain('/settings?oauth_err=reauth_required');
 		const row = await env.db.prepare('SELECT google_sub AS googleSub FROM user WHERE email = ?').bind(email).first();
 		expect(row.googleSub).toBe('');
-		await env.db.prepare('UPDATE admin_confirmation SET enabled = 1 WHERE id = 1').run();
 	});
 
 	it('rejects an in-flight bind callback after its recent-auth proof expires', async () => {
@@ -529,7 +528,6 @@ describe('Google OAuth login and binding', () => {
 	});
 
 	it.each([1, 0])('rejects an in-flight bind callback after the initiating session changes its password (policy %s)', async enabled => {
-		await env.db.prepare('UPDATE admin_confirmation SET enabled = ? WHERE id = 1').bind(enabled).run();
 		await ensureGoogleConfigured(1);
 		const email = `oauth-bind-password-change-${enabled}@example.com`;
 		const oldPassword = 'oauth-bind-password-before';
@@ -554,12 +552,10 @@ describe('Google OAuth login and binding', () => {
 		expect(callback.headers.get('location')).toContain('/settings?oauth_err=reauth_required');
 		const row = await env.db.prepare('SELECT google_sub AS googleSub FROM user WHERE email = ?').bind(email).first();
 		expect(row.googleSub).toBe('');
-		await env.db.prepare('UPDATE admin_confirmation SET enabled = 1 WHERE id = 1').run();
 	});
 
 	it.each([1, 0])('rejects a stale bind session when password reset cannot delete its auth index (policy %s)', async enabled => {
 		await ensureGoogleConfigured(1);
-		await env.db.prepare('UPDATE admin_confirmation SET enabled = ? WHERE id = 1').bind(enabled).run();
 		try {
 			const email = `oauth-bind-reset-kv-failure-${enabled}@example.com`;
 			const password = 'oauth-bind-reset-before';
@@ -597,13 +593,11 @@ describe('Google OAuth login and binding', () => {
 			expect(callback.headers.get('location')).toContain('/settings?oauth_err=reauth_required');
 			expect((await userService.selectById({ env }, userId)).googleSub).toBe('');
 		} finally {
-			await env.db.prepare('UPDATE admin_confirmation SET enabled = 1 WHERE id = 1').run();
 		}
 	});
 
 	it.each([1, 0])('rejects binding when the password changes between validation and the D1 update (policy %s)', async enabled => {
 		await ensureGoogleConfigured(1);
-		await env.db.prepare('UPDATE admin_confirmation SET enabled = ? WHERE id = 1').bind(enabled).run();
 		let updateSpy;
 		try {
 			const email = `oauth-bind-password-race-${enabled}@example.com`;
@@ -623,7 +617,6 @@ describe('Google OAuth login and binding', () => {
 			expect((await userService.selectById({ env }, userId)).googleSub).toBe('');
 		} finally {
 			updateSpy?.mockRestore();
-			await env.db.prepare('UPDATE admin_confirmation SET enabled = 1 WHERE id = 1').run();
 		}
 	});
 
@@ -635,7 +628,7 @@ describe('Google OAuth login and binding', () => {
 		await oauthService.bind({ env }, userId, `oauth-unbind-cli-sub-${cleanupFails}`, 'bound@gmail.com');
 		const cookie = await login(email, password);
 		const secondCookie = await login(email, password);
-		const token = await userService.genCliToken({ env }, userId);
+		const token = (await cliTokenService.create({ env, get() {}, set() {} }, userId, { name: 'oauth-unbind', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
 		const cliOptions = { headers: { Authorization: `Bearer ${token}` } };
 		expect((await api('/api/cli/accounts', cliOptions)).status).toBe(200);
 		const runtimeEnv = cleanupFails ? {
@@ -653,7 +646,7 @@ describe('Google OAuth login and binding', () => {
 			method: 'POST', headers: { Origin: 'http://localhost', Cookie: cookie },
 		}, runtimeEnv);
 		expect(unbind.status).toBe(cleanupFails ? 500 : 200);
-		expect((await userService.selectById({ env }, userId))).toMatchObject({ googleSub: '', googleEmail: '', cliToken: '' });
+		expect((await userService.selectById({ env }, userId))).toMatchObject({ googleSub: '', googleEmail: '' });
 		expect((await api('/api/cli/accounts', cliOptions)).status).toBe(401);
 		for (const oldCookie of [cookie, secondCookie]) {
 			expect((await api('/api/my/loginUserInfo', { headers: { Cookie: oldCookie } })).status).toBe(401);
@@ -744,7 +737,7 @@ describe('Google OAuth login and binding', () => {
 		await ensureGoogleConfigured(1);
 		const limitingEnv = {
 			...env,
-			OAUTH_START_RATE_LIMITER: { limit: async () => ({ success: false }) },
+			AUTH_RATE_LIMITER: { limit: async () => ({ success: false }) },
 		};
 		const response = await api('/login/oauth/start', { redirect: 'manual' }, limitingEnv);
 		expect(response.status).toBe(429);
@@ -957,29 +950,4 @@ describe('Google OAuth login and binding', () => {
 		expect(callback.status).toBe(302);
 		expect(callback.headers.get('location')).toContain('/settings?oauth=bound');
 	});
-
-  it('binds, replaces and unbinds Google without a password proof when the global policy is off', async () => {
-    await ensureGoogleConfigured();
-    await env.db.prepare('UPDATE admin_confirmation SET enabled = 0 WHERE id = 1').run();
-    try {
-      const email = 'oauth-unified-off@example.com'; const password = 'oauth-unified-off-password';
-      const userId = await createLegacyUser(email, password);
-      const cookie = await login(email, password); await clearRecent(cookie);
-      for (const sub of ['unified-off-first', 'unified-off-replacement']) {
-        const start = await startOAuth('/oauth/bind/start', cookie);
-        stubGoogleFetch(await makeIdToken({ nonce: start.nonce, sub }));
-        const callback = await api(`/oauth/bind/callback?code=test-code&state=${start.state}`, callbackOptions(start), oauthEnv);
-        expect(callback.headers.get('location')).toContain('/settings?oauth=bound');
-        expect((await env.db.prepare('SELECT google_sub FROM user WHERE user_id = ?').bind(userId).first()).google_sub).toBe(sub);
-        const replay = await api(`/oauth/bind/callback?code=test-code&state=${start.state}`, callbackOptions(start), oauthEnv);
-        expect(replay.headers.get('location')).toContain('oauth_err=expired');
-      }
-      const unbind = await api('/api/oauth/unbind', { method: 'POST', headers: { Cookie: cookie, Origin: 'http://localhost' } }, oauthEnv);
-      expect(unbind.status).toBe(200);
-      expect((await env.db.prepare('SELECT google_sub FROM user WHERE user_id = ?').bind(userId).first()).google_sub).toBe('');
-      expect((await api('/api/my/loginUserInfo', { headers: { Cookie: cookie } })).status).toBe(401);
-    } finally {
-      await env.db.prepare('UPDATE admin_confirmation SET enabled = 1 WHERE id = 1').run();
-    }
-  });
 });

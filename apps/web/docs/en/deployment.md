@@ -86,11 +86,10 @@ This pins the source to that tag rather than following stable branch updates. Re
 For your first installation:
 
 ~~~sh
-node -e "const fs=require('node:fs');fs.copyFileSync('apps/worker/wrangler.example.toml','apps/worker/wrangler.toml',fs.constants.COPYFILE_EXCL)"
 node -e "require('node:fs').writeFileSync('apps/worker/.dev.vars','SETUP_SECRET='+require('node:crypto').randomBytes(32).toString('hex')+'\n',{flag:'wx'})"
 ~~~
 
-These commands refuse to overwrite existing files. Edit name in apps/worker/wrangler.toml to choose your Worker name. Keep the binding names and build configuration. D1 and KV do not need to be created beforehand.
+Edit the root `wrangler.jsonc` to choose your Worker `name`. Keep the template binding names (including the 3 merged rate limiters `AUTH_RATE_LIMITER`, `SEND_RATE_LIMITER`, and `API_RATE_LIMITER`, and the daily cron `0 16 * * *`). D1 and KV do not need to be created beforehand.
 
 SETUP_SECRET authorizes installation and maintenance; it is separate from your mailbox password. Keep it in your password manager. Do not commit instance configuration or .dev.vars. Existing installations should follow [updates](/docs/en/updates) instead of copying the template again.
 
@@ -105,7 +104,7 @@ npx --yes pnpm@10.34.5 run deploy --secrets-file .dev.vars
 
 The sign-in command opens a browser to authorize your own Cloudflare account. Deployment builds the frontend and uploads the installation Secret from .dev.vars.
 
-Wrangler automatic provisioning is currently Beta. It creates D1/KV and writes resource IDs back to your configuration. Check that wrangler.toml now contains the D1 database_id and KV id, and back it up. Keep these IDs for later updates. Dashboard or Git deployments may not write them back to the repository; inspect the bindings in the dashboard. [Official documentation](https://developers.cloudflare.com/workers/wrangler/configuration/#automatic-provisioning)
+Cloudflare one-click deploy automatically writes the newly provisioned D1 `database_id` and KV `id` back into your repository's `wrangler.jsonc`. On later upgrades, simply keep those resource IDs in your repository's `wrangler.jsonc` instead of replacing it with a blank template. [Official documentation](https://developers.cloudflare.com/workers/wrangler/configuration/#automatic-provisioning)
 
 A successful deployment prints the Worker URL. Open it to reach the setup wizard. Resolve deployment errors before proceeding; avoid repeatedly creating replacement resources.
 

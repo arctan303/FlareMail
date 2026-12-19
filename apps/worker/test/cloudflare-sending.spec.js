@@ -14,7 +14,7 @@ import { Resend } from 'resend';
 const PASSWORD = 'cf-provider-fixture-password';
 const ADMIN = 'cf-admin@example.com';
 const MEMBER = 'cf-member@example.com';
-const runtime = { ...env, SETUP_SECRET: undefined, LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) }, SEND_RATE_LIMITER: { limit: async () => ({ success: true }) }, EMAIL_RATE_LIMITER: { limit: async () => ({ success: true }) } };
+const runtime = { ...env, SETUP_SECRET: undefined, AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) }, SEND_RATE_LIMITER: { limit: async () => ({ success: true }) }, API_RATE_LIMITER: { limit: async () => ({ success: true }) } };
 const context = (e = runtime) => { const values = new Map(); return { env: e, get: key => values.get(key), set: (key, value) => values.set(key, value) }; };
 async function api(path, { method = 'GET', cookie, body, origin = 'http://localhost', token } = {}, e = runtime) {
   const ctx = createExecutionContext();
@@ -59,7 +59,6 @@ beforeAll(async () => {
 beforeEach(async () => {
   await select('resend');
   await env.db.prepare("UPDATE setting SET resend_tokens = '{\"example.com\":\"fixture-resend-token\"}'").run();
-  await env.db.prepare('UPDATE admin_confirmation SET enabled = 0').run();
   await env.kv.delete(KvConst.SETTING);
 });
 afterEach(() => vi.restoreAllMocks());
@@ -84,7 +83,6 @@ describe.sequential('selectable Cloudflare sending', () => {
     expect((await change(adminCookie,'http://localhost','bogus')).status).toBe(503);
     expect((await change(adminCookie,'http://localhost','cloudflare',runtime)).status).toBe(503);
     expect((await env.db.prepare('SELECT resend_tokens AS tokens FROM setting').first()).tokens).not.toContain('must-not-change');
-    await env.db.prepare('UPDATE admin_confirmation SET enabled = 1, revision = revision + 1').run();
     const key = KvConst.RECENT_AUTH + await cryptoUtils.hashSecret(adminCookie.slice(adminCookie.indexOf('=')+1));
     await env.kv.delete(key);
     expect((await change(adminCookie,'http://localhost')).status).toBe(428);
@@ -209,45 +207,10 @@ describe.sequential('selectable Cloudflare sending', () => {
     expect(e.email.send.mock.calls[1][0].html).toContain('reply &lt;tag&gt;');
     expect(e.email.send.mock.calls[1][0].attachments).toEqual([{ filename: 'reply.txt', content: 'cmVwbHk=', type: 'application/octet-stream', disposition: 'attachment' }]);
   });
-  it('keeps 323 login available, upgrades through the administrator and preserves the previous route and mail', async () => {
-    await pending324(); const e=cf();
-    try {
-      expect((await (await api('/setup/status',{},e)).json()).data).toMatchObject({setupRequired:false,upgradeRequired:true,upgradeBlocking:false});
-      expect((await api('/login',{method:'POST',body:{email:ADMIN,password:PASSWORD}},e)).status).toBe(200);
-      expect(await dbInit.hasTable(context(),'mail_provider_config')).toBe(false);
-      expect(await mailProviderService.read(context(e))).toMatchObject({mailProvider:'cloudflare',mailProviderUpgradeRequired:true});
-      expect((await api('/setting/set',{method:'PUT',cookie:adminCookie,body:{mailProvider:'resend'}},e)).status).toBe(503);
-      const before=[await count('user'),await count('account'),await count('email')];
-      expect((await api('/admin/upgrade',{method:'POST',cookie:adminCookie},e)).status).toBe(200);
-      expect([await count('user'),await count('account'),await count('email')]).toEqual(before);
-      expect((await mailProviderService.read(context(e))).mailProvider).toBe('cloudflare');
-      await select('resend'); await dbInit.migrate(context(e)); expect((await mailProviderService.read(context(e))).mailProvider).toBe('resend');
-    } finally { await dbInit.migrate(context()); }
-  });
-  it('keeps 322 with all additive patches pending compatible and imports Resend without a binding', async () => {
-    await pending324();
-    await env.db.batch([env.db.prepare('DROP TABLE admin_confirmation'),env.db.prepare('DELETE FROM schema_migrations WHERE version = 323')]);
-    try {
-      const status=(await (await api('/setup/status')).json()).data;
-      expect(status).toMatchObject({setupRequired:false,upgradeRequired:true,upgradeBlocking:false});
-      expect((await api('/login',{method:'POST',body:{email:ADMIN,password:PASSWORD}})).status).toBe(200);
-      expect((await api('/admin/upgrade',{method:'POST',cookie:adminCookie})).status).toBe(200);
-      expect((await mailProviderService.read(context())).mailProvider).toBe('resend');
-      expect(await dbInit.v3_23Applied(context())).toBe(true); expect(await dbInit.v3_24Applied(context())).toBe(true); expect(await dbInit.v3_25Applied(context())).toBe(true);
-    } finally { await dbInit.migrate(context()); }
-  });
   it('rejects missing bindings before spending quota and treats quota rejections as definite failures', async () => {
     await select('cloudflare'); const before=await quota();
     expect((await send({},runtime)).status).toBe(503); expect(await quota()).toBe(before);
     const e=cf(async()=>{throw Object.assign(new Error('quota detail'),{code:'E_DAILY_LIMIT_EXCEEDED'})});
     const r=await send({},e); expect(r.status).toBe(429); expect(await quota()).toBe(before);
-  });
-  it('does not treat a missing applied table or invalid row as a compatible pending patch', async () => {
-    await env.db.prepare('DROP TABLE mail_provider_config').run();
-    try { expect((await (await api('/setup/status')).json()).data.upgradeBlocking).toBe(true); await expect(mailProviderService.read(context())).rejects.toThrow(); }
-    finally { await dbInit.migrate(context()); }
-    await env.db.prepare('DELETE FROM mail_provider_config').run();
-    try { expect((await (await api('/setup/status')).json()).data.upgradeBlocking).toBe(true); await expect(mailProviderService.read(context())).rejects.toThrow(); }
-    finally { await dbInit.migrate(context()); }
   });
 });

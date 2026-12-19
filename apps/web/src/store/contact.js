@@ -13,6 +13,8 @@ export const useContactStore = defineStore('contact', {
         searchKeyword: '',
         selectedGroup: 'ALL',
         loading: false,
+        loaded: false,
+        pendingFetch: null,
     }),
     getters: {
         activeContact: (state) => {
@@ -45,30 +47,42 @@ export const useContactStore = defineStore('contact', {
         }
     },
     actions: {
-        async fetchContacts(params = {}) {
-            this.loading = true;
-            try {
-                const res = await contactList(params);
-                // Axios interceptor extracts data.data -> res is { list: [...], total: ... } or [...]
-                let list = [];
-                if (Array.isArray(res)) {
-                    list = res;
-                } else if (res?.list && Array.isArray(res.list)) {
-                    list = res.list;
-                } else if (res?.data?.list && Array.isArray(res.data.list)) {
-                    list = res.data.list;
-                }
-                this.contacts = list;
-                if (!this.activeContactId && this.contacts.length > 0) {
-                    this.activeContactId = this.contacts[0].contactId;
-                } else if (this.activeContactId && !this.contacts.some(c => c.contactId === this.activeContactId)) {
-                    this.activeContactId = this.contacts[0]?.contactId || null;
-                }
-            } catch (e) {
-                console.error('Failed to fetch contacts:', e);
-            } finally {
-                this.loading = false;
+        async fetchContacts(params = {}, { force = false } = {}) {
+            const hasParams = Object.keys(params || {}).length > 0;
+            if (!force && !hasParams && this.loaded) {
+                return;
             }
+            if (!force && !hasParams && this.pendingFetch) {
+                return this.pendingFetch;
+            }
+            this.loading = true;
+            const task = (async () => {
+                try {
+                    const res = await contactList(params);
+                    let list = [];
+                    if (Array.isArray(res)) {
+                        list = res;
+                    } else if (res?.list && Array.isArray(res.list)) {
+                        list = res.list;
+                    } else if (res?.data?.list && Array.isArray(res.data.list)) {
+                        list = res.data.list;
+                    }
+                    this.contacts = list;
+                    if (!hasParams) this.loaded = true;
+                    if (!this.activeContactId && this.contacts.length > 0) {
+                        this.activeContactId = this.contacts[0].contactId;
+                    } else if (this.activeContactId && !this.contacts.some(c => c.contactId === this.activeContactId)) {
+                        this.activeContactId = this.contacts[0]?.contactId || null;
+                    }
+                } catch (e) {
+                    console.error('Failed to fetch contacts:', e);
+                } finally {
+                    this.loading = false;
+                    if (!hasParams) this.pendingFetch = null;
+                }
+            })();
+            if (!hasParams) this.pendingFetch = task;
+            return task;
         },
 
         async fetchGroups() {
@@ -88,7 +102,7 @@ export const useContactStore = defineStore('contact', {
 
         async createContact(data) {
             const res = await contactAdd(data);
-            await this.fetchContacts();
+            await this.fetchContacts({}, { force: true });
             await this.fetchGroups();
             const contactId = res?.contactId || res?.data?.contactId;
             if (contactId) {
@@ -99,14 +113,14 @@ export const useContactStore = defineStore('contact', {
 
         async editContact(data) {
             const res = await contactUpdate(data);
-            await this.fetchContacts();
+            await this.fetchContacts({}, { force: true });
             await this.fetchGroups();
             return res;
         },
 
         async removeContact(contactId) {
             await contactDelete({ contactId });
-            await this.fetchContacts();
+            await this.fetchContacts({}, { force: true });
             await this.fetchGroups();
             if (this.activeContactId === contactId) {
                 this.activeContactId = this.contacts[0]?.contactId || null;

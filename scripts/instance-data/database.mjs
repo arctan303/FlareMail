@@ -98,7 +98,6 @@ export function sanitizeRestoredDatabase(db) {
     // Passwords and third-party identity links remain valid for an interactive
     // login. Every issued capability is invalidated before SQL leaves this host.
     update('user', {cli_token: "''", session_epoch: 'session_epoch+1', preserved_session_hash: "''"});
-    update('setting', {cli_token: "''"});
     update('mail_delivery_config', {secret: "''", revision: 'revision+1'});
     for (const table of ['cli_token', 'verify_record', 'admin_confirmation', 'session_revocation', 'installation_guard']) {
         if (hasTable(db, table)) db.exec(`DELETE FROM ${quote(table)}`);

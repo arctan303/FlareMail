@@ -12,14 +12,14 @@ const path = '/my/saved-attachments';
 const maxUploadBodyBytes = Math.ceil(sendLimits.maxSingleAttachmentBytes / 3) * 4 + 4096;
 
 app.get(path, async c => {
-	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'saved-attachment-list', 60);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'saved-attachment-list', 60);
 	const data = await savedAttachmentService.list(c, userContext.getUserId(c), c.req.query());
 	c.header('Cache-Control', 'private, no-store');
 	return c.json(result.ok(data));
 });
 
 app.post(path, async c => {
-	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'saved-attachment-upload', 10);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'saved-attachment-upload', 10);
 	const input = await readLimitedJson(c, maxUploadBodyBytes, {
 		tooLargeMessage: t('savedAttachmentTooLarge'), invalidMessage: t('savedAttachmentInvalid'),
 	});
@@ -29,7 +29,7 @@ app.post(path, async c => {
 });
 
 app.patch(`${path}/:id`, async c => {
-	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'saved-attachment-rename', 30);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'saved-attachment-rename', 30);
 	const input = await readLimitedJson(c, 4096, {
 		tooLargeMessage: t('savedAttachmentInvalid'), invalidMessage: t('savedAttachmentInvalid'),
 	});
@@ -39,7 +39,7 @@ app.patch(`${path}/:id`, async c => {
 });
 
 app.get(`${path}/:id/content`, async c => {
-	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'saved-attachment-download', 60);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'saved-attachment-download', 60);
 	const attachment = await savedAttachmentService.open(c, userContext.getUserId(c), c.req.param('id'));
 	return new Response(attachment.body, {
 		headers: attachmentHeaders(attachment.filename, attachment.contentType, { forceDownload: true })
@@ -47,7 +47,7 @@ app.get(`${path}/:id/content`, async c => {
 });
 
 app.delete(`${path}/:id`, async c => {
-	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'saved-attachment-delete', 30);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'saved-attachment-delete', 30);
 	await savedAttachmentService.remove(c, userContext.getUserId(c), c.req.param('id'));
 	return c.json(result.ok());
 });
