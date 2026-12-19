@@ -1,5 +1,66 @@
 # Changelog
 
+## v1.2.0 — 2026-12-19
+
+v1.2.0 是面向“个人自建域名邮箱”定位的全新干净起点：全面收口历史数据库基线与兼容性包袱、精简 Worker 配置与限流绑定、新增一键同步升级工作流，并围绕个人日常使用精细打磨前端交互与双语文案。
+
+v1.2.0 establishes a clean baseline for personal self-hosted domain email: squashing legacy schema migrations and compatibility shims, consolidating Worker configuration and rate-limit bindings, adding a GitHub Actions upstream sync workflow, and refining frontend interactions and bilingual copy for everyday personal use.
+
+### 新增与改进 / Added and improved
+
+- **干净的 Schema 1200 基线与单步升级**：全新安装直接一次性创建 20 张有效表、全部唯一/查询索引与 `1200` 基线标记，移除 46 步历史迁移瀑布流，大幅缩短首次初始化耗时；旧版以 v1.1.4（Schema **332**）为桥梁提供单步无损清理迁移（`332 → 1200`），原子重建 `setting` 表并刷新 KV 缓存。
+- **Clean Schema 1200 baseline and single-step upgrade**: Fresh installations create the 20 active tables, all required unique/query indexes and the `1200` baseline in one pass instead of running 46 legacy migrations, cutting initial setup time dramatically. Existing instances upgrade via v1.1.4 (Schema **332**) using a single lossless cleanup migration (`332 → 1200`) that atomically rebuilds `setting` and refreshes KV cache.
+- **Worker 配置收口与一键同步升级**：Wrangler 追踪配置精简为 3 份（根 `wrangler.jsonc`、`apps/worker/wrangler-dev.toml`、`apps/worker/wrangler-vitest.toml`），移除重复 `build.command` 消除 Cloudflare Workers Builds 二次构建，并移除 `* * * * *` 分钟级 Cron（每日清理改为安全小批量循环）。新增 `.github/workflows/sync-upstream.yml` 手动触发工作流，一键部署用户可在 GitHub 网页拉取新 Release Tag、自动保留自己的 `wrangler.jsonc` 资源 ID 并提 PR 合并。
+- **Consolidated Worker configs and web-based sync workflow**: Tracked Wrangler configs are reduced to three files (root `wrangler.jsonc`, `apps/worker/wrangler-dev.toml`, `apps/worker/wrangler-vitest.toml`), duplicate `build.command` is removed to stop double builds in Workers Builds, and the per-minute `* * * * *` Cron is removed (daily cleanup now runs in safe batches). Added `.github/workflows/sync-upstream.yml` (`workflow_dispatch`) so Deploy-Button users can pull a target release tag in GitHub's web UI while preserving their `wrangler.jsonc` resource IDs via a PR.
+- **限流绑定 10 合 3**：原生限流绑定合并为 `AUTH_RATE_LIMITER`（15/60s）、`SEND_RATE_LIMITER`（15/60s）与 `API_RATE_LIMITER`（300/60s，覆盖 Web 读写及 CLI/MCP），按路由前缀隔离限流 key 并保持 fail-closed，新部署自动带齐。
+- **Consolidated rate-limit bindings (10 → 3)**: Native rate-limit bindings are unified into `AUTH_RATE_LIMITER` (15/60s), `SEND_RATE_LIMITER` (15/60s) and `API_RATE_LIMITER` (300/60s for Web reads/writes, CLI and MCP), isolated per route key and fail-closed.
+- **个人邮箱 3 项刚需功能**：
+  - 个人发件签名：支持按发件邮箱别名配置签名（`PUT /api/account/signature`，上限 2000 字符），写信自动附带且转义防 XSS。
+  - 隔离区一键转正为别名：在未匹配来信列表/详情中一键将收件地址创建为新别名（`POST /api/unmatched/promote`）。
+  - 查看原始信头与导出 `.eml`：入站捕获关键路由与认证头（`Received`、`Received-SPF`、`Authentication-Results`、`DKIM-Signature` 等，上限 16 KiB），邮件详情支持弹窗查看原始信头与下载 `.eml`（`GET /api/email/raw`）。
+- **Three focused personal-mailbox capabilities**:
+  - Per-address sending signatures (`PUT /api/account/signature`, up to 2,000 chars), auto-inserted in compose with HTML escaping.
+  - One-click promote to alias from Quarantine (`POST /api/unmatched/promote`).
+  - Raw headers viewer and `.eml` export (`GET /api/email/raw`), capturing key inbound routing/auth headers (`Received`, `Received-SPF`, `Authentication-Results`, `DKIM-Signature`, etc., up to 16 KiB).
+- **前端交互全面精修与个人定位优化**：
+  - 补齐 10 项真实键盘快捷键（列表 `J/K/Enter/S/D`、阅读页 `Esc/R/F/S/D`）与帮助弹窗 100% 一致；阅读页升级为 `/message/:id` 支持刷新保留与安全返回；
+  - 移入回收站改为即时移除 + 5 秒撤销提示，补齐批量/悬停「标为未读」与右键动态星标文案；
+  - 顶部邮箱筛选器支持就地新建别名、一键复制与显示昵称；打通个人设置与系统设置侧栏分组；桌面折叠侧栏升级为 56px 图标 Rail 并显示草稿角标；
+  - 修复移动端边缘右滑手势冲突与写信 `100dvh` 安全区，增加移动端悬浮写信按钮；写信支持 4 秒防抖静默自动存本地草稿；统一草稿箱、回收站与隔离区操作体验；
+  - 收敛多用户后台感与单封邮件双层工具栏，精简品牌设置细碎文案并保留 `/brand-preview` 预览页；补回设置页 5 处关键约束提示、清理冗余文案并修复 Google 未绑定指引路径。
+- **Frontend UX and copy refinements**:
+  - All 10 documented keyboard shortcuts now work (`J/K/Enter/S/D` in lists, `Esc/R/F/S/D` in message view); message view URLs persist as `/message/:id` with safe fallback navigation.
+  - Moving messages to trash is instant with a 5-second Undo toast; added batch/hover mark-unread and dynamic star context menu labels.
+  - Top mailbox filter supports inline alias creation, one-click copy and display names; unified Personal & System settings sidebar navigation; collapsed desktop sidebar is now a 56px icon rail with draft badge.
+  - Fixed mobile edge-swipe gesture conflict and compose `100dvh` viewport overflow, added mobile compose FAB, added 4-second debounced local draft auto-save, and unified Drafts/Trash/Quarantine layouts.
+  - Softened multi-tenant admin badges/bars, removed redundant single-message toolbars, simplified brand copy fields while keeping `/brand-preview`, restored 5 essential operational hints, trimmed filler copy and fixed the outdated Google binding path hint.
+
+### 破坏性变更与清理 / Breaking changes and removals
+
+- **移除的端点、功能与兼容回落**：
+  - 移除旧 CLI 单 Token 接口 `POST /api/my/genCliToken` 与 `POST /api/my/revokeCliToken`（统一使用 `/api/my/cliTokens`）；
+  - 移除附件旧字段别名 `savedAttachmentId`（统一使用 `attachmentId`）；
+  - 移除敏感操作二次确认策略表 `admin_confirmation` 与设置卡片（高危操作改为固定 10 分钟 `recentAuth` 校验）；
+  - 移除旧附件公开域名 `r2_domain`（`r2Domain`）配置项与历史外链自动改写；
+  - 移除浏览器旧版无归属 IndexedDB 草稿认领入口、pre-330 单 Token UI 与未升级数据库时的非阻塞降级运行模式；
+  - 移除旧 SHA-256 无迭代密码哈希登录回落与 13+ 处运行时 `PRAGMA`/`sqlite_master` 旧库探测；
+  - 移除 8 个已废弃环境变量导入逻辑（`FLAREMAIL_ADMIN_EMAIL`、`FLAREMAIL_DOMAINS`、`FLAREMAIL_ALLOWED_ORIGINS`、`FLAREMAIL_TURNSTILE_SECRET`、`FLAREMAIL_GOOGLE_CLIENT_ID`、`FLAREMAIL_GOOGLE_CLIENT_SECRET`、`FLAREMAIL_OAUTH_ISSUER`、`FLAREMAIL_CLIENT_SECRET`）、残留死 OAuth Cookie 与零引用死代码/旧 Wrangler 模板（`wrangler-test.toml`、`wrangler.example.toml`）。
+- **Removed endpoints, features and legacy shims**:
+  - Removed legacy single CLI token endpoints `POST /api/my/genCliToken` and `POST /api/my/revokeCliToken` (use `/api/my/cliTokens`), and legacy attachment alias `savedAttachmentId` (use `attachmentId`).
+  - Removed the `admin_confirmation` policy table/card (sensitive actions now use a fixed 10-minute `recentAuth` window), legacy public attachment domain `r2_domain` (`r2Domain`), legacy unowned IndexedDB draft claiming UI, pre-330 single-token UI, and non-blocking degraded mode for un-upgraded databases.
+  - Removed legacy un-iterated SHA-256 password verification fallback, 13+ runtime `PRAGMA`/`sqlite_master` schema probes, 8 deprecated `FLAREMAIL_*` env var importers, unused OAuth Lax cookie code, and dead files/templates (`wrangler-test.toml`, `wrangler.example.toml`).
+
+### 升级与限制 / Upgrade and limitations
+
+- **前置要求**：旧版实例必须先在 **v1.1.4** 完成数据库升级至 **332**，并导出数据库备份后再升级至 v1.2.0。低于 332 的数据库会被启动门禁拦截并提示先升级至 v1.1.4。
+- **限流绑定与配置更新**：老用户需将私有 Wrangler 配置或 Cloudflare Worker 中的旧 10~13 个限流绑定替换为 3 个新绑定（`AUTH_RATE_LIMITER`、`SEND_RATE_LIMITER`、`API_RATE_LIMITER`），移除 `* * * * *` Cron，并可安全清除 8 个旧 `FLAREMAIL_*` 环境变量。
+- **休眠账号自检**：凡 v1.0 后登录过的账号均已自动升级 PBKDF2；升级前可运行 `SELECT email FROM user WHERE salt NOT LIKE 'pbkdf2-sha256$%' AND is_del = 0;` 检查是否存在从未登录过的休眠账号，若有则在升级后由管理员重置密码。
+- **原地无损升级**：部署 v1.2.0 后打开站点将进入阻塞升级门禁，输入 `SETUP_SECRET`（如遗忘可通过 Cloudflare 控制台或 `wrangler secret put SETUP_SECRET` 安全重置）即可一键完成 `332 → 1200` 清理迁移；现有用户、邮箱、邮件、R2 附件、域名、发信通道、Google 登录、Turnstile 与多 CLI Token 全部保留。
+- **Prerequisites**: Existing instances must upgrade their database to **332** on **v1.1.4** and export a full backup before upgrading to v1.2.0. Databases below 332 are blocked at startup until upgraded via v1.1.4.
+- **Bindings & config update**: Replace the old 10–13 rate-limit bindings in private Wrangler configs or Cloudflare Worker settings with the three new bindings (`AUTH_RATE_LIMITER`, `SEND_RATE_LIMITER`, `API_RATE_LIMITER`), remove the `* * * * *` Cron, and optionally remove the 8 deprecated `FLAREMAIL_*` env vars.
+- **Dormant password check**: Accounts signed in since v1.0 are already on PBKDF2. Before upgrading, run `SELECT email FROM user WHERE salt NOT LIKE 'pbkdf2-sha256$%' AND is_del = 0;` and reset any matched dormant accounts via admin after upgrading.
+- **In-place lossless upgrade**: After deploying v1.2.0, open the site to complete the blocking `332 → 1200` upgrade using `SETUP_SECRET` (which can be safely reset anytime via Cloudflare Dashboard or `wrangler secret put SETUP_SECRET`). All users, mailboxes, messages, R2 attachments, domains, mail providers, Google sign-in, Turnstile settings and CLI tokens are preserved.
+
 ## v1.1.4 — 2026-12-18
 
 本节覆盖 v1.1.3 之后的附件库、CLI/MCP 与隔离区改进，以及移除网站登录授权（OAuth Provider）、个人收件 Webhook 与休眠数据库结构，新增人机验证开关和设置页体验优化。
