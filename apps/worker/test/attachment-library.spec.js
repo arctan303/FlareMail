@@ -9,11 +9,9 @@ import { markInstalled } from './installed-instance';
 const allow = { limit: async () => ({ success: true }) };
 const runtime = {
 	...env,
-	LOGIN_RATE_LIMITER: allow,
-	EMAIL_RATE_LIMITER: allow,
+	AUTH_RATE_LIMITER: allow,
+	API_RATE_LIMITER: allow,
 	SEND_RATE_LIMITER: allow,
-	CLI_RATE_LIMITER: allow,
-	BRAND_ASSET_RATE_LIMITER: allow,
 };
 const password = 'attachment-library-fixture-password';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -215,7 +213,7 @@ describe.sequential('attachment library (CLI, Web and MCP shared IDs)', () => {
 
 		const duplicate = await json('/cli/emails/send', {
 			method: 'POST', token: sendToken,
-			body: { ...payload, requestId: 'cli-reference-dup-0001', attachments: [{ attachmentId: item.id }, { savedAttachmentId: item.id }] },
+			body: { ...payload, requestId: 'cli-reference-dup-0001', attachments: [{ attachmentId: item.id }, { attachmentId: item.id }] },
 		});
 		expect(duplicate.status).toBe(400);
 
@@ -303,10 +301,10 @@ describe.sequential('attachment library (CLI, Web and MCP shared IDs)', () => {
 	});
 
 	it('fails closed when a required native rate-limit binding is missing', async () => {
-		const missingCli = await json('/cli/overview', { token: readToken }, { ...runtime, CLI_RATE_LIMITER: undefined });
+		const missingCli = await json('/cli/overview', { token: readToken }, { ...runtime, API_RATE_LIMITER: undefined });
 		expect(missingCli.status).toBe(503);
 		expect(missingCli.body.message).toContain('Rate limiting is unavailable');
-		const missingEmail = await json('/my/saved-attachments', { cookie: owner.cookie }, { ...runtime, EMAIL_RATE_LIMITER: undefined });
+		const missingEmail = await json('/my/saved-attachments', { cookie: owner.cookie }, { ...runtime, API_RATE_LIMITER: undefined });
 		expect(missingEmail.status).toBe(503);
 	});
 });

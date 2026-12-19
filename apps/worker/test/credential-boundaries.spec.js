@@ -15,7 +15,7 @@ import { markInstalled } from './installed-instance';
 const PASSWORD = 'credential boundary original password';
 const runtime = {
 	...env,
-	LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+	AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 };
 
 function context(requestEnv = env) {

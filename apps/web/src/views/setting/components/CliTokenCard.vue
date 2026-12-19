@@ -16,7 +16,7 @@
           {{ $t('cliDocsBtn') }}
         </el-button>
         <el-button
-          v-if="!upgradeRequired && loaded && !loadError"
+          v-if="loaded && !loadError"
           type="primary"
           class="arc-btn primary-action"
           :disabled="atLimit || loading"
@@ -30,90 +30,50 @@
 
     <!-- 卡片主体 -->
     <div class="card-body">
-      <!-- 旧库回落：未应用 330 时保留单 Token 操作 -->
-      <template v-if="upgradeRequired">
-        <el-alert type="info" :closable="false" show-icon :title="$t('cliTokenUpgradeRequired')" />
+      <p v-if="!loaded && loading" class="cli-token-placeholder">{{ $t('loading') }}</p>
 
-        <div v-if="!userStore.user.hasCliToken && !legacyToken" class="action-row">
-          <el-button type="primary" class="arc-btn primary-action" :loading="legacyBusy" @click="doLegacyGenerate">
-            {{ $t('cliGenToken') }}
-          </el-button>
-        </div>
+      <div v-else-if="loadError" class="cli-empty">
+        <p class="cli-token-placeholder">{{ loadError }}</p>
+        <el-button plain class="sub-action-btn" @click="loadTokens">{{ $t('cliTokenReload') }}</el-button>
+      </div>
 
-        <div v-else-if="legacyToken" class="cli-result-block">
-          <el-alert type="success" :closable="false" show-icon :title="$t('cliTokenGeneratedAlert')" style="margin-bottom: 14px;" />
-          <div class="inline-form">
-            <el-input v-model="legacyToken" readonly style="max-width: 360px;" />
-            <el-button type="primary" class="arc-btn primary-action" @click="doCopyLegacyToken">
-              {{ $t('cliCopyToken') }}
-            </el-button>
-            <el-button plain class="sub-action-btn" tag="a" :href="docUrl" target="_blank" rel="noopener noreferrer">
-              <Icon icon="solar:book-linear" width="16" height="16" class="btn-icon" />
-              {{ $t('cliViewDocs') }}
-            </el-button>
-          </div>
-        </div>
+      <div v-else-if="!tokens.length" class="cli-empty">
+        <p class="cli-token-placeholder">{{ $t('cliTokenEmpty') }}</p>
+      </div>
 
-        <div v-else class="cli-status-block">
-          <p class="cli-token-placeholder">{{ $t('cliTokenActive') }}</p>
-          <div class="action-row">
-            <el-button type="danger" plain class="arc-btn" :loading="legacyBusy" @click="doLegacyRotate">
-              {{ $t('cliRotateToken') }}
-            </el-button>
-            <el-button text type="danger" :loading="legacyBusy" @click="doLegacyRevoke">
-              {{ $t('cliRevokeOnly') }}
-            </el-button>
-          </div>
-        </div>
-      </template>
-
-      <!-- 多 Token 管理 -->
       <template v-else>
-        <p v-if="!loaded && loading" class="cli-token-placeholder">{{ $t('loading') }}</p>
-
-        <div v-else-if="loadError" class="cli-empty">
-          <p class="cli-token-placeholder">{{ loadError }}</p>
-          <el-button plain class="sub-action-btn" @click="loadTokens">{{ $t('cliTokenReload') }}</el-button>
-        </div>
-
-        <div v-else-if="!tokens.length" class="cli-empty">
-          <p class="cli-token-placeholder">{{ $t('cliTokenEmpty') }}</p>
-        </div>
-
-        <template v-else>
-          <div class="token-list">
-            <div v-for="item in tokens" :key="item.id" class="token-row">
-              <div class="token-main">
-                <div class="token-title-line">
-                  <span class="token-name">{{ item.name }}</span>
-                  <el-tag v-if="isExpired(item)" type="danger" size="small" disable-transitions>
-                    {{ $t('cliTokenExpired') }}
-                  </el-tag>
-                </div>
-                <div class="token-scopes">
-                  <el-tooltip v-for="scope in item.scopes" :key="scope" :content="scopeDesc(scope)" placement="top">
-                    <el-tag size="small" type="info" disable-transitions class="scope-tag">{{ scope }}</el-tag>
-                  </el-tooltip>
-                </div>
-                <div class="token-meta">
-                  <span>{{ $t('cliTokenCreatedAt', { time: formatTime(item.createdAt) }) }}</span>
-                  <span>{{ item.lastUsedAt ? $t('cliTokenLastUsed', { time: formatTime(item.lastUsedAt) }) : $t('cliTokenNeverUsed') }}</span>
-                  <span>{{ item.expiresAt ? $t('cliTokenExpiresAt', { time: formatTime(item.expiresAt) }) : $t('cliTokenNeverExpires') }}</span>
-                </div>
+        <div class="token-list">
+          <div v-for="item in tokens" :key="item.id" class="token-row">
+            <div class="token-main">
+              <div class="token-title-line">
+                <span class="token-name">{{ item.name }}</span>
+                <el-tag v-if="isExpired(item)" type="danger" size="small" disable-transitions>
+                  {{ $t('cliTokenExpired') }}
+                </el-tag>
               </div>
-              <el-button
-                text
-                type="danger"
-                :loading="revokingId === item.id"
-                :disabled="!!revokingId"
-                @click="doRevoke(item)"
-              >
-                {{ $t('cliTokenRevoke') }}
-              </el-button>
+              <div class="token-scopes">
+                <el-tooltip v-for="scope in item.scopes" :key="scope" :content="scopeDesc(scope)" placement="top">
+                  <el-tag size="small" type="info" disable-transitions class="scope-tag">{{ scope }}</el-tag>
+                </el-tooltip>
+              </div>
+              <div class="token-meta">
+                <span>{{ $t('cliTokenCreatedAt', { time: formatTime(item.createdAt) }) }}</span>
+                <span>{{ item.lastUsedAt ? $t('cliTokenLastUsed', { time: formatTime(item.lastUsedAt) }) : $t('cliTokenNeverUsed') }}</span>
+                <span>{{ item.expiresAt ? $t('cliTokenExpiresAt', { time: formatTime(item.expiresAt) }) : $t('cliTokenNeverExpires') }}</span>
+              </div>
             </div>
+            <el-button
+              text
+              type="danger"
+              :loading="revokingId === item.id"
+              :disabled="!!revokingId"
+              @click="doRevoke(item)"
+            >
+              {{ $t('cliTokenRevoke') }}
+            </el-button>
           </div>
-          <p v-if="atLimit" class="cli-limit-hint">{{ $t('cliTokenLimitReached', { limit }) }}</p>
-        </template>
+        </div>
+        <p v-if="atLimit" class="cli-limit-hint">{{ $t('cliTokenLimitReached', { limit }) }}</p>
       </template>
     </div>
 
@@ -218,7 +178,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import dayjs from 'dayjs'
 import { Icon } from "@iconify/vue"
 import { useUserStore } from "@/store/user.js"
-import { genCliToken, revokeCliToken, cliTokenList, createCliToken, revokeCliTokenById } from "@/request/my.js"
+import { cliTokenList, createCliToken, revokeCliTokenById } from "@/request/my.js"
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { runConfirmedAction } from '@/utils/recent-auth.js'
 import { useSettingStore } from '@/store/setting.js'
@@ -264,9 +224,6 @@ const createdName = ref('')
 
 const revokingId = ref('')
 
-const legacyToken = ref('')
-const legacyBusy = ref(false)
-
 const docUrl = computed(() => cliDocsUrl(window.location.origin, settingStore.lang))
 const atLimit = computed(() => tokens.value.length >= limit.value)
 const activePreset = computed(() => {
@@ -310,14 +267,9 @@ async function loadTokens() {
   loadError.value = ''
   try {
     const res = await cliTokenList({ noMsg: true })
-    upgradeRequired.value = res?.upgradeRequired === true
     limit.value = Number(res?.limit) > 0 ? Number(res.limit) : DEFAULT_LIMIT
-    if (upgradeRequired.value) {
-      tokens.value = []
-    } else {
-      tokens.value = Array.isArray(res?.tokens) ? res.tokens : []
-      userStore.user.hasCliToken = tokens.value.length > 0
-    }
+    tokens.value = Array.isArray(res?.tokens) ? res.tokens : []
+    userStore.user.hasCliToken = tokens.value.length > 0
   } catch (error) {
     const code = Number(error?.code)
     if (code !== 401) {
@@ -414,68 +366,6 @@ async function doRevoke(item) {
   }
 }
 
-async function generateLegacyToken() {
-  const res = await genCliToken({ noMsg: true })
-  if (!res?.token) throw new Error(t('cliNoTokenReturned'))
-  legacyToken.value = res.token
-  userStore.user.hasCliToken = true
-}
-
-async function doLegacyGenerate() {
-  if (legacyBusy.value) return
-  legacyBusy.value = true
-  try {
-    await props.runSensitive(t('cliGenToken'), () => generateLegacyToken())
-  } catch (error) {
-    showActionError(error, t('cliGenFailedMsg'))
-  } finally {
-    legacyBusy.value = false
-  }
-}
-
-async function doLegacyRotate() {
-  if (legacyBusy.value) return
-  legacyBusy.value = true
-  try {
-    await props.runSensitive(t('cliRotateTokenTitle'), () => runConfirmedAction(
-      () => ElMessageBox.confirm(
-        t('cliRotateConfirm'),
-        t('cliRotateTokenTitle'),
-        { confirmButtonText: t('cliRotateConfirmBtn'), cancelButtonText: t('cancel'), type: 'warning' }
-      ),
-      generateLegacyToken
-    ))
-  } catch (error) {
-    showActionError(error, t('cliRotateFailedMsg'))
-  } finally {
-    legacyBusy.value = false
-  }
-}
-
-async function doLegacyRevoke() {
-  if (legacyBusy.value) return
-  legacyBusy.value = true
-  try {
-    await runConfirmedAction(
-      () => ElMessageBox.confirm(
-        t('cliRevokeConfirm'),
-        t('cliRevokeTitle'),
-        { confirmButtonText: t('cliRevokeConfirmBtn'), cancelButtonText: t('cancel'), type: 'warning' }
-      ),
-      async () => {
-        await revokeCliToken({ noMsg: true })
-        legacyToken.value = ''
-        userStore.user.hasCliToken = false
-        ElMessage({ message: t('cliRevokedMsg'), type: 'success', plain: true })
-      }
-    )
-  } catch (error) {
-    showActionError(error, t('cliRevokeFailedMsg'))
-  } finally {
-    legacyBusy.value = false
-  }
-}
-
 async function copyText(text, successMsg = t('copiedToClipboard')) {
   try {
     await navigator.clipboard.writeText(text)
@@ -487,10 +377,6 @@ async function copyText(text, successMsg = t('copiedToClipboard')) {
 
 async function doCopyCreatedToken() {
   await copyText(createdToken.value, t('cliTokenCopied'))
-}
-
-async function doCopyLegacyToken() {
-  await copyText(legacyToken.value, t('cliTokenCopied'))
 }
 
 onMounted(loadTokens)

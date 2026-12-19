@@ -66,7 +66,7 @@ const managedDomainService = {
 		}
 		const columns = (await c.env.db.prepare("PRAGMA table_info('managed_domain')").all()).results || [];
 		const hasEnabled = columns.some(column => column.name === 'enabled');
-		const marker = await c.env.db.prepare('SELECT version FROM schema_migrations WHERE version=328').first();
+		const marker = await c.env.db.prepare('SELECT version FROM schema_migrations WHERE version >= 328 LIMIT 1').first();
 		if (marker && !hasEnabled) throw new BizError(t('domainUpgradeRequired'), 503);
 		const rows = await c.env.db.prepare(`SELECT domain,${hasEnabled ? 'enabled' : '1 AS enabled'} FROM managed_domain ORDER BY domain`).all();
 		return {
@@ -184,7 +184,7 @@ const managedDomainService = {
 				)`).bind(domain));
 			}
 			userResultIndex = statements.length;
-			statements.push(db.prepare(`UPDATE user SET email=substr(email,1,instr(email,'@')) || ?,cli_token='',
+			statements.push(db.prepare(`UPDATE user SET email=substr(email,1,instr(email,'@')) || ?,
 				session_epoch=session_epoch+1,preserved_session_hash='' WHERE ${domainOf('email')}=? COLLATE NOCASE RETURNING user_id AS userId`).bind(targetDomain,domain));
 			statements.push(db.prepare(`UPDATE account SET email=substr(email,1,instr(email,'@')) || ? WHERE ${domainOf('email')}=? COLLATE NOCASE`).bind(targetDomain,domain));
 			if (action === 'rename') {

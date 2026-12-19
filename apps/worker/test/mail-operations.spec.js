@@ -15,7 +15,7 @@ import {email as externalEmail} from '../src/email/email';
 
 const password='operations-fixture-password';
 const secret='whsec_'+btoa('delivery-fixture-signing-material');
-const runtime={...env,LOGIN_RATE_LIMITER:{limit:async()=>({success:true})},EMAIL_RATE_LIMITER:{limit:async()=>({success:true})},SEND_RATE_LIMITER:{limit:async()=>({success:true})}};
+const runtime={...env,AUTH_RATE_LIMITER:{limit:async()=>({success:true})},API_RATE_LIMITER:{limit:async()=>({success:true})},SEND_RATE_LIMITER:{limit:async()=>({success:true})}};
 let admin,member,cookie,memberCookie,material;
 function context(userId=admin.userId){return {env:runtime,get:key=>key==='user'?{userId}:undefined,set:()=>{}};}
 async function request(path,{method='GET',body,raw,cookie:session=cookie,headers={}}={}){
@@ -131,13 +131,5 @@ describe.sequential('mail operations and capability upgrade',()=>{
     expect((await inbound('alias@example.com',true)).forward).not.toHaveBeenCalled();
     await env.db.prepare('UPDATE user SET main_forward_status=0 WHERE user_id=?').bind(admin.userId).run();
     expect((await inbound('admin@example.com')).forward).toHaveBeenCalledWith('verified@outside.test');
-  });
-  it('upgrades 328 with a 30 day grace period and records future trash transitions',async()=>{
-    const mail=await message();await env.db.prepare('UPDATE email SET is_del=1 WHERE email_id=?').bind(mail.id).run();
-    for(const name of Object.keys(CAPABILITY_TRIGGERS))await env.db.prepare('DROP TRIGGER '+name).run();
-    await env.db.prepare('ALTER TABLE email DROP COLUMN deleted_at').run();await env.db.prepare('ALTER TABLE send_request DROP COLUMN payload_hash').run();await env.db.prepare('DROP TABLE mail_delivery_event').run();await env.db.prepare('DROP TABLE mail_delivery_config').run();await env.db.prepare('DELETE FROM schema_migrations WHERE version=329').run();
-    expect(await migrations.v3_29UpgradePending(context())).toBe(true);await migrations.v3_29DB(context());await migrations.v3_29DB(context());expect(await migrations.v3_29Applied(context())).toBe(true);
-    const row=await env.db.prepare('SELECT deleted_at FROM email WHERE email_id=?').bind(mail.id).first();expect(Date.parse(row.deleted_at+'Z')).toBeGreaterThan(Date.now()-10000);
-    await env.db.prepare('UPDATE email SET is_del=0 WHERE email_id=?').bind(mail.id).run();expect((await env.db.prepare('SELECT deleted_at FROM email WHERE email_id=?').bind(mail.id).first()).deleted_at).toBe(null);
   });
 });

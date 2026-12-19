@@ -22,11 +22,12 @@ Full access does not guarantee an immediate Message-ID: Resend may return `null`
 Sending to arbitrary external recipients requires Workers Paid and onboarding each sender domain in your account. Free sends to already verified destination addresses are a separate exception, rather than a general mailbox sending setup. [Pricing and requirements](https://developers.cloudflare.com/email-service/platform/pricing/)
 
 1. Onboard your sender domain in Cloudflare Email Service → Email Sending and complete DNS verification.
-2. Enable the template's commented binding in your own apps/worker/wrangler.toml:
+2. Enable the `send_email` binding in the root `wrangler.jsonc`:
 
-~~~toml
-[[send_email]]
-name = "email"
+~~~jsonc
+"send_email": [
+  { "name": "email" }
+]
 ~~~
 
 3. Redeploy from the repository root:

@@ -64,7 +64,6 @@
 
         <transition name="tab-fade">
           <div v-show="activeSection === 'auth'" class="section-panel">
-            <ConfirmationSettingsCard v-if="!upgradePending" :run-sensitive="runSensitive" @dirty-change="childDirty.confirmation = $event" @busy="childBusy.confirmation = $event" />
             <GoogleOAuthSettingCard
               :form="form"
               :saving="savingGroup === 'google'"
@@ -118,7 +117,6 @@ import { normalizeDomainState } from '@/utils/domain-management.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BrandSettingsCard from './components/BrandSettingsCard.vue'
 import RuntimeConfigCard from './components/RuntimeConfigCard.vue'
-import ConfirmationSettingsCard from './components/ConfirmationSettingsCard.vue'
 import { buildSettingPatch, needsSettingConfirmation } from '@/utils/setting-patch.js'
 import CoreSwitchesCard from './components/CoreSwitchesCard.vue'
 import GoogleOAuthSettingCard from './components/GoogleOAuthSettingCard.vue'
@@ -268,7 +266,7 @@ async function syncBrandAfterPreview() {
 }
 
 const groupFields = {
-  core: ['receive', 'send', 'loginDomain', 'r2Domain'],
+  core: ['receive', 'send', 'loginDomain'],
   filters: ['blackFrom', 'blackSubject', 'blackContent'],
   channels: ['mailProvider'], google: ['googleOauthEnabled', 'googleClientId'],
   brand: ['title', 'siteDescription', 'siteLogo', 'siteFavicon', 'sitePwaIcons', 'loginCopy'],

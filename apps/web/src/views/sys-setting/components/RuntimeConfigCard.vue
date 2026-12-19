@@ -16,7 +16,7 @@
       </div>
       <div class="card-body" :inert="!loaded || working ? '' : null">
         <div class="field-item"><label class="field-label" for="turnstile-site-key">{{ $t('sysTurnstileSiteKey') }}</label><el-input id="turnstile-site-key" v-model="draft.turnstile.siteKey" name="turnstile-site-key" autocomplete="off" placeholder="0x4AAAA..." /></div>
-        <div class="field-item"><label class="field-label" for="turnstile-secret">{{ $t('sysTurnstileSecretKey') }}</label><el-input id="turnstile-secret" v-model="draft.turnstile.secretInput" type="password" name="turnstile-secret" autocomplete="new-password" show-password :placeholder="runtime.turnstile.secretConfigured ? $t('sysKeepExistingSecret') : $t('sysTurnstileSecretPlaceholder')" @input="draft.turnstile.secretAction = 'keep'" /></div>
+        <div class="field-item"><label class="field-label" for="turnstile-secret">{{ $t('sysTurnstileSecretKey') }}</label><el-input id="turnstile-secret" v-model="draft.turnstile.secretInput" type="password" name="turnstile-secret" autocomplete="new-password" show-password :placeholder="runtime.turnstile.secretConfigured ? $t('sysKeepExistingSecret') : $t('sysTurnstileSecretPlaceholder')" @input="draft.turnstile.secretAction = 'keep'" /><p class="field-hint">{{ $t('sysTurnstileHint') }}</p></div>
         <div v-if="draft.turnstile.enabled" class="field-item">
           <label class="field-label" for="turnstile-threshold">{{ $t('sysTurnstileThresholdLabel') }}</label>
           <el-input-number id="turnstile-threshold" v-model="draft.turnstile.failureThreshold" :min="1" :max="20" :step="1" :precision="0" :disabled="working" class="threshold-number" />

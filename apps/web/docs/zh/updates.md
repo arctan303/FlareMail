@@ -2,6 +2,27 @@
 
 更新顺序：备份资源与配置 → 更新代码和锁定依赖 → 部署 → 检查数据库版本 → 验证收发。
 
+## v1.1.x → v1.2.0 升级清单与破坏性变更
+
+> [!IMPORTANT]
+> 必须先在 **v1.1.4** 完成数据库升级至 **332**，然后再升级到 **v1.2.0** 执行单步清理迁移（**1200**）。低于 332 的实例会被 v1.2.0 明确拦截，请勿跳过 v1.1.4。
+
+- **推荐网页一键同步升级（免装本机 Git/Node）**：打开你自己 GitHub 仓库的 **Actions → Sync Upstream → Run workflow**，填入目标版本 Tag（如 `v1.2.0`）。工作流（`.github/workflows/sync-upstream.yml`）会自动保留你 `wrangler.jsonc` 中的 `name`、`account_id`、`routes`、`d1_databases`、`kv_namespaces`、`r2_buckets`、`send_email` 并创建 PR；审阅合并后即自动触发 Cloudflare 部署。下方本地 Git 升级步骤仍作为备选。
+- **已移除的接口与功能**：
+  - 旧版单 Token 接口 `POST /api/my/genCliToken`、`POST /api/my/revokeCliToken`（请改用多 Token 管理 `/api/my/cliTokens`）；
+  - 旧附件库字段别名 `savedAttachmentId`；
+  - `admin_confirmation` 策略配置页（`GET/PUT /api/setting/confirmation`，敏感操作统一固定 10 分钟二次验证窗口）；
+  - `r2Domain` 表单项与字段（附件与内嵌图片统一经受鉴权的私有路由加载）；
+  - 旧版邮件名 IndexedDB 草稿认领逻辑（保留按 `userId` 隔离的本地草稿库）；
+  - 旧版无迭代 SHA-256 密码登录回落。升级前可在 D1 控制台自检是否存在未迁移的休眠账号：
+    ~~~sql
+    SELECT email FROM user WHERE salt NOT LIKE 'pbkdf2-sha256$%' AND is_del = 0;
+    ~~~
+- **配置清理清单**：
+  - **限流绑定**：将旧版 10~13 个 `*_RATE_LIMITER` 绑定替换为 3 个：`AUTH_RATE_LIMITER`（15/60）、`SEND_RATE_LIMITER`（15/60）、`API_RATE_LIMITER`（300/60）；
+  - **Cron 触发器**：移除 `* * * * *` 分钟级任务，仅保留每日 `0 16 * * *`（过期回收站已改为小批量循环清理）；
+  - **可安全清除**：8 个旧环境变量 `FLAREMAIL_*`、`apps/worker/wrangler-test.toml`、`apps/worker/wrangler.example.toml`。
+
 ## 一键部署实例如何更新
 
 更新的是**你自己 GitHub 仓库中的代码，以及它连接的原 Worker**。重新 clone 只会下载代码；将检查过的新代码推送到 Workers Builds 绑定的生产分支，才会触发原实例的自动构建与部署。目前没有应用内一键版本更新。[Workers Builds 分支规则](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/)

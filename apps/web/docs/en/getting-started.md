@@ -14,7 +14,7 @@ Run from the repository root:
 
 ```sh
 npx --yes pnpm@10.34.5 install --frozen-lockfile
-node -e "const fs=require('node:fs');fs.copyFileSync('apps/worker/wrangler.example.toml','apps/worker/wrangler.toml',fs.constants.COPYFILE_EXCL)"
+# Edit root wrangler.jsonc (keep bindings and cron), then prepare local setup secret
 node -e "require('node:fs').writeFileSync('apps/worker/.dev.vars','SETUP_SECRET='+require('node:crypto').randomBytes(32).toString('hex')+'\n',{flag:'wx'})"
 npx --yes pnpm@10.34.5 dev:worker
 ```

@@ -33,20 +33,6 @@ function cookieName(c) {
 	return isHttps(c) ? PROD_COOKIE : DEV_COOKIE;
 }
 
-function oauthCookieName(c) {
-	return isHttps(c) ? PROD_OAUTH_COOKIE : DEV_OAUTH_COOKIE;
-}
-
-function setOAuthCookie(c, token) {
-	setCookie(c, oauthCookieName(c), token, {
-		httpOnly: true,
-		secure: isHttps(c),
-		sameSite: 'Lax',
-		path: '/',
-		maxAge: constant.TOKEN_EXPIRE,
-	});
-}
-
 function sessionKey(hash) {
 	return KvConst.SESSION + hash;
 }
@@ -204,7 +190,6 @@ const sessionService = {
 			path: '/',
 			maxAge: constant.TOKEN_EXPIRE,
 		});
-		setOAuthCookie(c, token);
 
 		return { ...session, hash };
 	},
@@ -213,33 +198,12 @@ const sessionService = {
 		return getCookie(c, cookieName(c)) || null;
 	},
 
-	getOAuthRawToken(c) {
-		return getCookie(c, oauthCookieName(c)) || null;
-	},
-
 	async resolve(c) {
 		const token = this.getRawToken(c);
 		if (!token) return null;
 
 		const hash = await hashToken(token);
 		return this.resolveByHash(c, hash);
-	},
-
-	async resolveOAuth(c) {
-		const oauthToken = this.getOAuthRawToken(c);
-		if (oauthToken) return this.resolveByHash(c, await hashToken(oauthToken));
-
-		// Sessions created before OAuth support only have the Strict mail cookie.
-		// Once the browser is back on the mail origin, validate that session and
-		// mint the matching Lax cookie so the original authorization can resume.
-		const legacyToken = this.getRawToken(c);
-		if (!legacyToken) return null;
-		return this.resolveByHash(c, await hashToken(legacyToken));
-	},
-
-	promoteCurrentToOAuth(c) {
-		const legacyToken = this.getRawToken(c);
-		if (legacyToken) setOAuthCookie(c, legacyToken);
 	},
 
 	async resolveByHash(c, hash) {

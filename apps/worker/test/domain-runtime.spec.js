@@ -19,9 +19,9 @@ const MEMBER = 'runtime-member@retire.test';
 const CLI_TOKEN = 'domain-runtime-cli-token';
 const runtime = {
 	...env,
-	LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+	AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 	SEND_RATE_LIMITER: { limit: async () => ({ success: true }) },
-	EMAIL_RATE_LIMITER: { limit: async () => ({ success: true }) },
+	API_RATE_LIMITER: { limit: async () => ({ success: true }) },
 };
 function context() {
 	const values = new Map();
@@ -91,7 +91,6 @@ beforeEach(async () => {
 	await env.db.prepare(`UPDATE setting SET receive=0,send=0,no_recipient=0,resend_tokens=?`)
 		.bind(JSON.stringify({ 'example.com': 'fixture-token', 'retire.test': 'fixture-token' })).run();
 	await env.db.prepare("UPDATE mail_provider_config SET provider='resend'").run();
-	await env.db.prepare('UPDATE admin_confirmation SET enabled=0').run();
 	await env.kv.delete(KvConst.SETTING);
 });
 afterEach(() => vi.restoreAllMocks());
@@ -308,25 +307,5 @@ describe.sequential('suspended domain runtime admission', () => {
 		expect(provider).toHaveBeenCalledOnce();
 		expect(provider.mock.calls[0][1].receiveEmail).toEqual([ADMIN, 'outside@outside.test']);
 		expect(await env.db.prepare("SELECT COUNT(*) AS n FROM email WHERE type=0 AND to_email=? AND subject='resumed sending'").bind(ADMIN).first()).toEqual({ n: 0 });
-	});
-
-	it('keeps an unupgraded domain table enabled for legacy login, receive, send and alias creation', async () => {
-		await env.db.batch([
-			...Object.keys(DOMAIN_TRIGGERS).map(name => env.db.prepare(`DROP TRIGGER IF EXISTS ${name}`)),
-			env.db.prepare('ALTER TABLE managed_domain DROP COLUMN enabled'),
-			env.db.prepare('DELETE FROM schema_migrations WHERE version=328'),
-		]);
-		try {
-			const cookie = await login(MEMBER);
-			await expect(accountService.add(context(), { email: 'legacy-domain@retire.test' }, member.userId)).resolves.toMatchObject({ email: 'legacy-domain@retire.test' });
-			expect((await incoming(MEMBER, 'legacy domain receive')).setReject).not.toHaveBeenCalled();
-			const provider = vi.spyOn(emailSendService, 'sendByResend').mockResolvedValue({ data: { id: 'legacy-domain-send', messageId: '<legacy@outside.test>' } });
-			const response = await api('/email/send', { method: 'POST', cookie, body: { accountId: member.accountId,
-				receiveEmail: ['outside@outside.test'], subject: 'legacy domain send', text: 'body', requestId: 'legacy_domain_send_01' } });
-			expect(response.status).toBe(200);
-			expect(provider).toHaveBeenCalledOnce();
-		} finally {
-			await dbInit.migrate(context());
-		}
 	});
 });

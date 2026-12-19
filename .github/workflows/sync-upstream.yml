@@ -1,0 +1,183 @@
+name: Sync Upstream Upgrade
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: "Target upstream release tag or ref (e.g. v1.2.0)"
+        required: true
+        type: string
+      upstream_repo:
+        description: "Upstream GitHub repository (owner/repo)"
+        required: false
+        default: "arctan303/FlareMail"
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate inputs
+        env:
+          UPSTREAM_REPO: ${{ inputs.upstream_repo }}
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+        run: |
+          if ! [[ "$UPSTREAM_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Invalid upstream_repo format: $UPSTREAM_REPO"
+            exit 1
+          fi
+          if ! [[ "$UPSTREAM_TAG" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::Invalid upstream_tag format: $UPSTREAM_TAG"
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Fetch upstream and prepare upgrade branch
+        id: prepare
+        env:
+          UPSTREAM_REPO: ${{ inputs.upstream_repo }}
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          DEFAULT_BRANCH="$(git remote show origin | awk '/HEAD branch/ {print $NF}')"
+          if [ -z "$DEFAULT_BRANCH" ]; then
+            DEFAULT_BRANCH="${GITHUB_REF_NAME:-main}"
+          fi
+          echo "default_branch=$DEFAULT_BRANCH" >> "$GITHUB_OUTPUT"
+
+          SAFE_TAG="$(echo "$UPSTREAM_TAG" | tr '/:' '--')"
+          BRANCH_NAME="upgrade/${SAFE_TAG}"
+          echo "branch_name=$BRANCH_NAME" >> "$GITHUB_OUTPUT"
+
+          if [ -f wrangler.jsonc ]; then
+            cp wrangler.jsonc /tmp/user-wrangler.jsonc
+          fi
+
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git" || git remote set-url upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags upstream "refs/tags/${UPSTREAM_TAG}:refs/tags/${UPSTREAM_TAG}" || git fetch --no-tags upstream "${UPSTREAM_TAG}"
+
+          git checkout -B "$BRANCH_NAME" "origin/${DEFAULT_BRANCH}"
+          git rm -rf --ignore-unmatch . >/dev/null
+          if git rev-parse --verify --quiet "refs/tags/${UPSTREAM_TAG}" >/dev/null; then
+            git checkout "refs/tags/${UPSTREAM_TAG}" -- .
+          else
+            git checkout FETCH_HEAD -- .
+          fi
+          # Default GITHUB_TOKEN lacks `workflows` scope, so restore local workflow files
+          # instead of failing push when an upstream release edits .github/workflows/.
+          if git cat-file -e "origin/${DEFAULT_BRANCH}:.github/workflows" 2>/dev/null; then
+            git rm -rf --ignore-unmatch .github/workflows >/dev/null || true
+            git checkout "origin/${DEFAULT_BRANCH}" -- .github/workflows
+            echo "::notice::Existing .github/workflows files were preserved. Update them manually if upstream changed CI workflows."
+          fi
+
+          if [ -f /tmp/user-wrangler.jsonc ] && [ -f wrangler.jsonc ]; then
+            node -e '
+              const fs = require("node:fs");
+              function parseJsonc(text) {
+                let out = "";
+                let inString = false;
+                let escape = false;
+                for (let i = 0; i < text.length; i++) {
+                  const ch = text[i];
+                  const next = text[i + 1];
+                  if (inString) {
+                    out += ch;
+                    if (escape) { escape = false; }
+                    else if (ch === "\\") { escape = true; }
+                    else if (ch === "\"") { inString = false; }
+                    continue;
+                  }
+                  if (ch === "\"") { inString = true; out += ch; continue; }
+                  if (ch === "/" && next === "/") {
+                    while (i < text.length && text[i] !== "\n") i++;
+                    if (i < text.length) out += "\n";
+                    continue;
+                  }
+                  if (ch === "/" && next === "*") {
+                    i += 2;
+                    while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++;
+                    i++;
+                    continue;
+                  }
+                  out += ch;
+                }
+                // Strip trailing commas before } or ]
+                out = out.replace(/,(\s*[}\]])/g, "$1");
+                return JSON.parse(out);
+              }
+              const userCfg = parseJsonc(fs.readFileSync("/tmp/user-wrangler.jsonc", "utf8"));
+              const upstreamCfg = parseJsonc(fs.readFileSync("wrangler.jsonc", "utf8"));
+              const preservedKeys = ["name", "account_id", "routes", "d1_databases", "kv_namespaces", "r2_buckets", "send_email"];
+              for (const key of preservedKeys) {
+                if (Object.prototype.hasOwnProperty.call(userCfg, key)) {
+                  upstreamCfg[key] = userCfg[key];
+                }
+              }
+              const header = [
+                "// Merged by sync-upstream workflow. Instance bindings were preserved",
+                "// from your repository while adopting the upstream template configuration.",
+              ].join("\n");
+              fs.writeFileSync("wrangler.jsonc", header + "\n" + JSON.stringify(upstreamCfg, null, 2) + "\n", "utf8");
+            '
+          fi
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "No changes detected compared to ${DEFAULT_BRANCH}."
+            exit 0
+          fi
+          echo "has_changes=true" >> "$GITHUB_OUTPUT"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: sync upstream ${UPSTREAM_TAG} (preserve wrangler.jsonc bindings)"
+          git push --force-with-lease -u origin "$BRANCH_NAME"
+
+      - name: Create upgrade Pull Request
+        if: steps.prepare.outputs.has_changes == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REPO: ${{ inputs.upstream_repo }}
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+          DEFAULT_BRANCH: ${{ steps.prepare.outputs.default_branch }}
+          BRANCH_NAME: ${{ steps.prepare.outputs.branch_name }}
+        run: |
+          set -euo pipefail
+          TITLE="chore: upgrade FlareMail to ${UPSTREAM_TAG}"
+          BODY="$(cat <<EOF
+          Automated upstream sync from \`${UPSTREAM_REPO}\` at \`${UPSTREAM_TAG}\`.
+
+          ### Preserved instance bindings in \`wrangler.jsonc\`
+          - \`name\`
+          - \`d1_databases\` (including \`database_id\`)
+          - \`kv_namespaces\` (including \`id\`)
+          - \`r2_buckets\`
+          - \`send_email\`
+          - \`account_id\` / \`routes\` (when present)
+
+          Please review the diff and run checks before merging into \`${DEFAULT_BRANCH}\`.
+          EOF
+          )"
+          if gh pr view "$BRANCH_NAME" >/dev/null 2>&1; then
+            gh pr edit "$BRANCH_NAME" --title "$TITLE" --body "$BODY"
+          else
+            gh pr create --base "$DEFAULT_BRANCH" --head "$BRANCH_NAME" --title "$TITLE" --body "$BODY"
+          fi

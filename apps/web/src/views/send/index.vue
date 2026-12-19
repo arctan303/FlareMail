@@ -20,8 +20,8 @@
                    :conversation-scope="conversationScope"
       >
         <template #first>
-          <button class="tool-icon-btn" :title="params.timeSort === 0 ? $t('sortByTimeDesc') : $t('sortByTimeAsc')" @click="changeTimeSort">
-            <Icon icon="solar:sort-from-top-to-bottom-linear" width="16" height="16" />
+          <button class="tool-icon-btn" :class="{ 'is-active': params.timeSort === 1 }" :title="params.timeSort === 0 ? $t('sortByTimeDesc') : $t('sortByTimeAsc')" @click="changeTimeSort">
+            <Icon icon="solar:sort-from-top-to-bottom-linear" width="16" height="16" :style="params.timeSort === 1 ? 'transform: scaleY(-1);' : ''" />
           </button>
           <MailboxFilter />
         </template>
@@ -71,7 +71,7 @@ function jumpContent(email) {
   Object.assign(emailStore.contentData, {
     email, delType: 'logic', showStar: true, showReply: true, showUnread: false
   });
-  router.push('/message');
+  router.push(email?.emailId ? `/message/${email.emailId}` : '/message');
 }
 
 function addStar(email) {

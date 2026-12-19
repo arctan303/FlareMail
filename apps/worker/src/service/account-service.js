@@ -360,6 +360,26 @@ const accountService = {
 			eq(account.userId, userId),
 			eq(account.isDel, isDel.NORMAL)
 		)).orderBy(asc(account.sort), asc(account.accountId));
+	},
+
+	async setSignature(c, params, userId) {
+		const accountId = Number(params?.accountId);
+		if (!Number.isSafeInteger(accountId) || accountId <= 0) {
+			throw new BizError('Invalid account ID.', 400);
+		}
+		if (typeof params?.signature !== 'string') {
+			throw new BizError('Signature must be a string.', 400);
+		}
+		if (params.signature.length > 2000) {
+			throw new BizError('Signature must be 2000 characters or fewer.', 400);
+		}
+		const accountRow = await this.selectOwnedById(c, accountId, userId);
+		if (!accountRow) throw new BizError(t('noUserAccount'), 404);
+		await orm(c).update(account)
+			.set({ signature: params.signature })
+			.where(and(eq(account.userId, userId), eq(account.accountId, accountId)))
+			.run();
+		return { accountId, signature: params.signature };
 	}
 };
 

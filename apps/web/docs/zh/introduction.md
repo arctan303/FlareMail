@@ -68,7 +68,7 @@ FlareMail/
 └─ pnpm-lock.yaml   # 全工作区唯一依赖锁
 ```
 
-前端发布构建输出到 `apps/worker/dist`，最终依然部署为一个统一的 Worker。实例配置放在 `apps/worker/wrangler.toml`，本地凭据放在 `apps/worker/.dev.vars`（两者均被 Git 忽略）。
+前端发布构建输出到 `apps/worker/dist`，最终依然部署为一个统一的 Worker。生产实例配置统一使用根目录 `wrangler.jsonc`，本地开发使用 `apps/worker/wrangler-dev.toml`，本地凭据放在 `apps/worker/.dev.vars`（不提交 Git）。
 
 体验站直接复用前端组件，独立构建为静态 Pages；正式邮箱保持单 Worker 架构。
 

@@ -14,7 +14,7 @@ app.get('/attachment/*', serveAttachment);
 app.get('/cli/attachments/*', serveAttachment);
 
 async function serveLibraryAttachment(c) {
-	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'attachment-download', 60);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'attachment-download', 60);
 	const attachment = await savedAttachmentService.open(c, userContext.getUserId(c), c.req.param('id'));
 	return new Response(attachment.body, {
 		headers: attachmentHeaders(attachment.filename, attachment.contentType, { forceDownload: true })
@@ -25,7 +25,7 @@ async function serveAttachment(c, next) {
 	// `/cli/attachments/*` also matches the bare collection path; let the CLI
 	// library list handler serve `/cli/attachments`.
 	if (new URL(c.req.url).pathname === '/cli/attachments') return next();
-	await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'attachment-download', 60);
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'attachment-download', 60);
 	// Keep escapes intact until decoding the stored key once.
 	const pathname = new URL(c.req.url).pathname;
 	const prefix = pathname.startsWith('/cli/') ? '/cli/attachments/' : '/attachment/';

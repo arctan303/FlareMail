@@ -47,7 +47,15 @@
             <li v-for="item in detail.attachments" :key="item.attId"><a :href="attachmentHref(item.key)" :download="item.filename">{{ item.filename }}</a></li>
           </ul>
         </template>
-        <template #footer><el-button @click="detailVisible = false">{{ t('mailRecovery.close') }}</el-button></template>
+        <template #footer>
+          <div class="detail-footer-actions">
+            <div class="detail-footer-left" v-if="detail">
+              <el-button v-if="detail.canRestore !== false" type="primary" :disabled="busy" @click="restoreOne(detail)">{{ t('mailRecovery.restore') }}</el-button>
+              <el-button type="danger" plain :disabled="busy" @click="purgeOne(detail)">{{ t('mailRecovery.purge') }}</el-button>
+            </div>
+            <el-button @click="detailVisible = false">{{ t('mailRecovery.close') }}</el-button>
+          </div>
+        </template>
       </el-dialog>
     </section>
   </el-scrollbar>
@@ -88,6 +96,33 @@ function attachmentHref(key) { return toPrivateAttachmentUrl(key); }
 async function view(row) {
   try { detail.value = await trashDetail(row.emailId); detailVisible.value = true; }
   catch (error) { errorMessage.value = error?.message || t('mailRecovery.loadFailed'); }
+}
+async function restoreOne(item) {
+  if (busy.value || !item?.emailId) return;
+  busy.value = true;
+  try {
+    const result = await trashRestore([item.emailId]);
+    ElMessage.success(t('mailRecovery.restored', { count: result.restoredCount }));
+    detailVisible.value = false;
+    await loadList();
+  } catch (error) { errorMessage.value = error?.message || t('mailRecovery.operationFailed'); }
+  finally { busy.value = false; }
+}
+async function purgeOne(item) {
+  if (busy.value || !item?.emailId) return;
+  try {
+    await ElMessageBox.confirm(t('mailRecovery.purgeConfirm', { count: 1 }), t('mailRecovery.purgeTitle'), {
+      confirmButtonText: t('mailRecovery.purge'), cancelButtonText: t('mailRecovery.cancel'), type: 'warning',
+    });
+  } catch { return; }
+  busy.value = true;
+  try {
+    const result = await trashPurge([item.emailId]);
+    ElMessage.success(t('mailRecovery.purged', { count: result.deletedCount }));
+    detailVisible.value = false;
+    await loadList();
+  } catch (error) { errorMessage.value = error?.message || t('mailRecovery.operationFailed'); }
+  finally { busy.value = false; }
 }
 async function restoreSelected() {
   if (busy.value || !selection.value.length || selection.value.some(row => !row.canRestore)) return;
@@ -155,5 +190,7 @@ onMounted(loadList);
 .plain-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .attachments { padding-left: 20px; overflow-wrap: anywhere; a { color: var(--accent); } }
 .trash-error { color: var(--el-color-danger); overflow-wrap: anywhere; }
+.detail-footer-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.detail-footer-left { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 640px) { .trash-page { padding: 16px 10px; } .trash-card { padding: 12px; } .trash-header { align-items: flex-start; } }
 </style>

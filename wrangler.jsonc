@@ -19,16 +19,9 @@
   // Optional Cloudflare Email Sending (Beta); select the provider in the Web UI.
   // "send_email": [{ "name": "email" }],
   "ratelimits": [
-    { "name": "LOGIN_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 15, "period": 60 } },
-    { "name": "SETUP_RATE_LIMITER", "namespace_id": "1003", "simple": { "limit": 3, "period": 60 } },
-    { "name": "SETUP_STATUS_RATE_LIMITER", "namespace_id": "1009", "simple": { "limit": 30, "period": 60 } },
-    { "name": "EMAIL_RATE_LIMITER", "namespace_id": "1004", "simple": { "limit": 60, "period": 60 } },
-    { "name": "SEND_RATE_LIMITER", "namespace_id": "1005", "simple": { "limit": 10, "period": 60 } },
-    { "name": "OAUTH_START_RATE_LIMITER", "namespace_id": "1006", "simple": { "limit": 10, "period": 60 } },
-    { "name": "OAUTH_CALLBACK_RATE_LIMITER", "namespace_id": "1007", "simple": { "limit": 10, "period": 60 } },
-    { "name": "OAUTH_BIND_RATE_LIMITER", "namespace_id": "1008", "simple": { "limit": 10, "period": 60 } },
-    { "name": "CLI_RATE_LIMITER", "namespace_id": "1013", "simple": { "limit": 120, "period": 60 } },
-    { "name": "BRAND_ASSET_RATE_LIMITER", "namespace_id": "1014", "simple": { "limit": 10, "period": 60 } }
+    { "name": "AUTH_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 15, "period": 60 } },
+    { "name": "SEND_RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 15, "period": 60 } },
+    { "name": "API_RATE_LIMITER", "namespace_id": "1003", "simple": { "limit": 300, "period": 60 } }
   ],
   "assets": {
     "binding": "assets",
@@ -36,8 +29,7 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": true
   },
-  "triggers": { "crons": ["0 16 * * *", "* * * * *"] },
+  "triggers": { "crons": ["0 16 * * *"] },
   "secrets": { "required": ["SETUP_SECRET"] },
-  "vars": { "ORM_LOG": false },
-  "build": { "command": "npx --yes pnpm@10.34.5 -w run build" }
+  "vars": { "ORM_LOG": false }
 }

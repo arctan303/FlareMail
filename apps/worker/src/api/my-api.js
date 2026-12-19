@@ -22,7 +22,7 @@ app.get('/my/reauth/status', async (c) => {
 
 app.post('/my/reauth/password', async (c) => {
 	c.header('Cache-Control', 'no-store');
-	await securityService.rateLimit(c, 'LOGIN_RATE_LIMITER', 'reauth_password', 15);
+	await securityService.rateLimit(c, 'AUTH_RATE_LIMITER', 'reauth_password', 15);
 	let params;
 	try {
 		params = await c.req.json();
@@ -79,16 +79,5 @@ app.post('/my/cliTokens', async (c) => {
 app.delete('/my/cliTokens/:id', async (c) => {
 	c.header('Cache-Control', 'no-store');
 	await cliTokenService.revoke(c, userContext.getUserId(c), c.req.param('id'));
-	return c.json(result.ok());
-});
-
-app.post('/my/genCliToken', async (c) => {
-	await recentAuthService.require(c);
-	const token = await userService.genCliToken(c, userContext.getUserId(c));
-	return c.json(result.ok({ token }));
-});
-
-app.post('/my/revokeCliToken', async (c) => {
-	await userService.revokeCliToken(c, userContext.getUserId(c));
 	return c.json(result.ok());
 });

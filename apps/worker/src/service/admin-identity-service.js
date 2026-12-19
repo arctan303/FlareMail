@@ -56,7 +56,7 @@ const adminIdentityService = {
 			: [];
 		const results = await c.env.db.batch([
 			c.env.db.prepare(`
-				UPDATE user SET email = ?, cli_token = ''
+				UPDATE user SET email = ?
 				WHERE user_id = ? AND is_admin = 1 AND status = 0 AND is_del = 0
 				  AND email = ? COLLATE NOCASE
 				  AND NOT EXISTS (

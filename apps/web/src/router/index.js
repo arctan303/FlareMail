@@ -6,7 +6,6 @@ import {cvtR2Url} from "@/utils/convert.js";
 import {hasAuthenticatedSession} from "@/utils/session-state.js";
 import {canAccessRoute} from "@/utils/route-permission.js";
 import {useUserStore} from "@/store/user.js";
-import {authenticatedLoginTarget} from "@/utils/oauth-return.js";
 import {applyBrandToDocument} from '@/utils/brand.js';
 import i18n from '@/i18n/index.js';
 
@@ -28,7 +27,7 @@ const routes = [
                 }
             },
             {
-                path: '/message',
+                path: '/message/:id?',
                 name: 'content',
                 component: () => import('@/views/content/index.vue'),
                 meta: {
@@ -149,11 +148,6 @@ router.beforeEach((to, from, next) => {
     }
 
     if (authenticated && to.name === 'login') {
-        const target = authenticatedLoginTarget(to.query?.redirect, window.location.origin)
-        if (target !== '/') {
-            window.location.replace(target)
-            return
-        }
         return next({ path: '/' })
     }
 

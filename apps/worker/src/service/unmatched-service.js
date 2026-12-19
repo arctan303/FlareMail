@@ -2,6 +2,9 @@ import BizError from '../error/biz-error';
 import { assertObjectDeleteQueue } from '../utils/delete-queue-utils';
 import emailService from './email-service';
 import r2Service from './r2-service';
+import accountService from './account-service';
+import managedDomainService from './managed-domain-service';
+import emailUtils from '../utils/email-utils';
 
 const UNMATCHED_USER_ID = 0;
 const UNMATCHED_ACCOUNT_ID = 0;
@@ -145,6 +148,55 @@ const unmatchedService = {
 			]);
 		}
 		return { cleanedCount: expiredIds.length };
+	},
+
+	async promote(c, unmatchedId, adminUserId) {
+		const id = Number(unmatchedId);
+		if (!Number.isSafeInteger(id) || id <= 0) {
+			throw new BizError('Invalid unmatched email ID.', 400);
+		}
+		const row = await c.env.db.prepare(`
+			SELECT email_id AS emailId, to_email AS toEmail
+			FROM email
+			WHERE email_id = ? AND user_id = ? AND account_id = ? AND is_del = 0
+		`).bind(id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID).first();
+		if (!row) throw new BizError('Unmatched email not found.', 404);
+
+		const address = String(row.toEmail || '').trim().toLowerCase();
+		if (!address || !address.includes('@')) {
+			throw new BizError('Invalid recipient address on quarantined email.', 400);
+		}
+		const domain = emailUtils.getDomain(address).toLowerCase();
+		const domainState = await managedDomainService.get(c);
+		const isEnabledDomain = (domainState.entries || []).some(
+			entry => entry.enabled && String(entry.domain).toLowerCase() === domain
+		);
+		if (!isEnabledDomain) {
+			throw new BizError('Recipient domain is disabled or not managed.', 403);
+		}
+
+		const existing = await accountService.selectByEmailIncludeDel(c, address);
+		if (existing) {
+			throw new BizError('An alias with this email address already exists.', 409);
+		}
+
+		const name = emailUtils.getName(address);
+		let inserted;
+		try {
+			inserted = await c.env.db.prepare(`
+				INSERT INTO account (email, name, user_id, status, is_del, all_receive, sort, forward_status, is_default_send, signature)
+				VALUES (?, ?, ?, 0, 0, 0, 0, 0, 0, '')
+				RETURNING account_id AS accountId, email, name, user_id AS userId, status, is_del AS isDel,
+					all_receive AS allReceive, sort, forward_status AS forwardStatus, is_default_send AS isDefaultSend,
+					signature, create_time AS createTime
+			`).bind(address, name, adminUserId).first();
+		} catch (error) {
+			if (/UNIQUE constraint failed/i.test(String(error?.message || ''))) {
+				throw new BizError('An alias with this email address already exists.', 409);
+			}
+			throw error;
+		}
+		return { account: inserted, created: true };
 	}
 };
 

@@ -15,11 +15,9 @@ const allow = { limit: async () => ({ success: true }) };
 const runtime = {
 	...env,
 	SETUP_SECRET: undefined,
-	LOGIN_RATE_LIMITER: allow,
-	EMAIL_RATE_LIMITER: allow,
+	AUTH_RATE_LIMITER: allow,
+	API_RATE_LIMITER: allow,
 	SEND_RATE_LIMITER: allow,
-	SETUP_RATE_LIMITER: allow,
-	SETUP_STATUS_RATE_LIMITER: allow,
 };
 const context = () => { const values = new Map(); return { env: runtime, get: key => values.get(key), set: (key, value) => values.set(key, value) }; };
 
@@ -103,7 +101,6 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-	await env.db.prepare('UPDATE admin_confirmation SET enabled = 0').run();
 	await env.db.prepare('DELETE FROM cli_token').run();
 	await env.db.prepare('DELETE FROM attachments').run();
 	await env.db.prepare('DELETE FROM email').run();

@@ -8,7 +8,7 @@ export function hasCloudflareEmail(c) {
 export async function isMailProviderUpgradePending(c) {
 	const table = await c.env.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'mail_provider_config'").first();
 	if (table) return false;
-	const marker = await c.env.db.prepare('SELECT version FROM schema_migrations WHERE version = 324').first();
+	const marker = await c.env.db.prepare('SELECT version FROM schema_migrations WHERE version >= 324 LIMIT 1').first();
 	return !marker;
 }
 

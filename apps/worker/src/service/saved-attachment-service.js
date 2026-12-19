@@ -65,7 +65,7 @@ function likePattern(value) {
 async function unavailableReason(c) {
 	if (!c.env.r2) return 'r2';
 	const ready = await c.env.db.prepare(`SELECT 1 AS ready
-		WHERE EXISTS (SELECT 1 FROM schema_migrations WHERE version=329)
+		WHERE EXISTS (SELECT 1 FROM schema_migrations WHERE version >= 329)
 		AND EXISTS (SELECT 1 FROM pragma_table_info('send_request') WHERE name='payload_hash')
 		AND (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('object_delete_queue','installation_guard'))=2`).first();
 	return ready ? null : 'upgrade';
@@ -81,17 +81,11 @@ function notFound() {
 }
 
 function hasReference(item) {
-	return Boolean(item) && typeof item === 'object'
-		&& (Object.hasOwn(item, 'attachmentId') || Object.hasOwn(item, 'savedAttachmentId'));
+	return Boolean(item) && typeof item === 'object' && Object.hasOwn(item, 'attachmentId');
 }
 
 function referenceId(item) {
-	const hasCurrent = Object.hasOwn(item, 'attachmentId');
-	const hasLegacy = Object.hasOwn(item, 'savedAttachmentId');
-	if (hasCurrent && hasLegacy && item.attachmentId !== item.savedAttachmentId) {
-		throw new BizError(t('savedAttachmentInvalid'), 400);
-	}
-	return fileId(hasCurrent ? item.attachmentId : item.savedAttachmentId);
+	return fileId(item.attachmentId);
 }
 
 export function splitSavedAttachments(attachments) {

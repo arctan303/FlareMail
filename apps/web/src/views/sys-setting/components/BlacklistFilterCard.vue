@@ -12,6 +12,7 @@
     </div>
 
     <div class="card-body">
+      <p class="field-hint">{{ $t('sysFilterDesc') }}</p>
       <div class="form-grid">
         <div class="field-item">
           <label class="field-label">{{ $t('sysBlackFromLabel') }}</label>
@@ -22,6 +23,7 @@
         <div class="field-item">
           <label class="field-label">{{ $t('sysBlackSubjectLabel') }}</label>
           <el-input v-model="form.blackSubject" name="mail-filter-subjects" autocomplete="off" :placeholder="$t('sysBlackSubjectPlaceholder')" />
+          <span class="field-hint">{{ $t('sysBlackSubjectHint') }}</span>
         </div>
 
         <div class="field-item field-wide">

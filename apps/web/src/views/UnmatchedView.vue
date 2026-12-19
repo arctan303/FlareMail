@@ -12,17 +12,43 @@
         </el-button>
       </header>
 
+      <div v-if="messages.length" class="batch-bar">
+        <el-checkbox :model-value="allSelected" :indeterminate="isIndeterminate" @change="toggleSelectAll">
+          {{ t('all') }}
+        </el-checkbox>
+        <el-button v-if="selectedIds.length" size="small" type="danger" plain :loading="deleting" @click="confirmBatchDelete">
+          {{ t('deletePermanently') }} ({{ selectedIds.length }})
+        </el-button>
+      </div>
       <ul v-if="messages.length" class="message-list">
         <li v-for="row in messages" :key="row.emailId" class="message-row">
+          <div class="message-check">
+            <el-checkbox :model-value="selectedSet.has(row.emailId)" @change="toggleRow(row.emailId, $event)" />
+          </div>
           <div class="message-summary">
             <strong>{{ row.subject || t('noSubjectParens') }}</strong>
             <span>{{ t('senderLabel') }} {{ row.name ? row.name + ' <' + row.sendEmail + '>' : row.sendEmail }}</span>
             <span>{{ t('recipientLabel') }} {{ row.toEmail }}</span>
           </div>
           <time>{{ row.createTime }}</time>
-          <el-button class="view-button" :loading="opening === row.emailId" :disabled="opening !== null && opening !== row.emailId" @click="viewDetail(row)">
-            {{ t('viewContent') }}
-          </el-button>
+          <div class="row-actions">
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              :loading="promoting === row.emailId"
+              :disabled="promoting !== null || deleting"
+              @click="promoteRow(row.emailId)"
+            >
+              {{ t('unmatchedPromoteBtn') }}
+            </el-button>
+            <el-button class="view-button" :loading="opening === row.emailId" :disabled="opening !== null && opening !== row.emailId" @click="viewDetail(row)">
+              {{ t('viewContent') }}
+            </el-button>
+            <el-button text type="danger" :disabled="deleting" @click="confirmDeleteRow(row.emailId)" :title="t('deletePermanently')">
+              <Icon icon="solar:trash-bin-trash-linear" width="16" />
+            </el-button>
+          </div>
         </li>
       </ul>
       <el-empty v-else-if="!loading" :description="t('noData')" />
@@ -55,7 +81,19 @@
         </template>
         <template #footer>
           <div class="detail-actions">
-            <el-button text type="danger" :disabled="deleting" @click="confirmDelete">{{ t('deletePermanently') }}</el-button>
+            <div class="detail-actions-left">
+              <el-button
+                v-if="detail"
+                type="primary"
+                plain
+                :loading="promoting === detail.emailId"
+                :disabled="promoting !== null || deleting"
+                @click="promoteRow(detail.emailId)"
+              >
+                {{ t('unmatchedPromoteBtn') }}
+              </el-button>
+              <el-button text type="danger" :disabled="deleting" @click="confirmDelete">{{ t('deletePermanently') }}</el-button>
+            </div>
             <el-button @click="detailVisible = false">{{ t('close') }}</el-button>
           </div>
         </template>
@@ -65,15 +103,18 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@iconify/vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ShadowHtml from '@/components/shadow-html/index.vue'
-import { unmatchedList, unmatchedDetail, unmatchedDelete } from '@/request/unmatched.js'
+import { unmatchedList, unmatchedDetail, unmatchedDelete, unmatchedPromote } from '@/request/unmatched.js'
+import { accountList } from '@/request/account.js'
+import { useAccountStore } from '@/store/account.js'
 import { unmatchedAttachmentDownloadUrl } from '@/utils/attachment-library.js'
 
 const { t } = useI18n()
+const accountStore = useAccountStore()
 const messages = ref([])
 const page = ref(1)
 const pageSize = 15
@@ -83,6 +124,22 @@ const opening = ref(null)
 const detail = ref(null)
 const detailVisible = ref(false)
 const deleting = ref(false)
+const promoting = ref(null)
+const selectedIds = ref([])
+const selectedSet = computed(() => new Set(selectedIds.value))
+const allSelected = computed(() => messages.value.length > 0 && messages.value.every(m => selectedSet.value.has(m.emailId)))
+const isIndeterminate = computed(() => selectedIds.value.length > 0 && !allSelected.value)
+
+function toggleRow(id, checked) {
+  const next = new Set(selectedIds.value)
+  if (checked) next.add(id)
+  else next.delete(id)
+  selectedIds.value = [...next]
+}
+
+function toggleSelectAll(checked) {
+  selectedIds.value = checked ? messages.value.map(m => m.emailId) : []
+}
 const attachmentBase = import.meta.env.VITE_BASE_URL || '/api'
 let latestRequest = 0
 
@@ -98,6 +155,7 @@ async function loadList() {
     if (request !== latestRequest) return
     messages.value = result.list
     total.value = result.total
+    selectedIds.value = []
   } catch (error) {
     if (request === latestRequest) ElMessage.error(error.message || t('unmatchedLoadFailedMsg'))
   } finally {
@@ -118,8 +176,38 @@ async function viewDetail(row) {
   }
 }
 
-async function confirmDelete() {
-  const id = detail.value?.emailId
+async function refreshAccountsAfterPromote() {
+  try {
+    const page = await accountList(0, 100)
+    if (Array.isArray(page)) accountStore.accountList = page
+  } catch {
+    /* Non-fatal: MailboxFilter refreshes on open. */
+  }
+}
+
+async function promoteRow(id) {
+  if (!id || promoting.value !== null) return
+  promoting.value = id
+  try {
+    const res = await unmatchedPromote(id)
+    const email = res?.account?.email || ''
+    ElMessage.success(t('unmatchedPromoteSuccess', { email }))
+    await refreshAccountsAfterPromote()
+  } catch (error) {
+    const status = Number(error?.code || error?.response?.status || error?.status)
+    if (status === 409) {
+      ElMessage.warning(t('unmatchedPromoteConflict'))
+    } else if (status === 403) {
+      ElMessage.error(t('unmatchedPromoteDomainDisabled'))
+    } else {
+      ElMessage.error(error?.message || t('saveFailedMsg'))
+    }
+  } finally {
+    promoting.value = null
+  }
+}
+
+async function confirmDeleteRow(id) {
   if (!id || deleting.value) return
   try {
     await ElMessageBox.confirm(t('unmatchedDeleteConfirm'), t('deleteConfirmTitle'), {
@@ -129,7 +217,7 @@ async function confirmDelete() {
   deleting.value = true
   try {
     await unmatchedDelete(id)
-    detailVisible.value = false
+    if (detail.value?.emailId === id) detailVisible.value = false
     ElMessage.success(t('unmatchedDeletedMsg'))
     if (messages.value.length === 1 && page.value > 1) page.value--
     await loadList()
@@ -138,6 +226,32 @@ async function confirmDelete() {
   } finally {
     deleting.value = false
   }
+}
+
+async function confirmBatchDelete() {
+  if (!selectedIds.value.length || deleting.value) return
+  try {
+    await ElMessageBox.confirm(t('unmatchedDeleteConfirm'), t('deleteConfirmTitle'), {
+      confirmButtonText: t('confirmDelete'), cancelButtonText: t('cancel'), type: 'warning'
+    })
+  } catch { return }
+  deleting.value = true
+  try {
+    for (const id of [...selectedIds.value]) {
+      await unmatchedDelete(id)
+    }
+    ElMessage.success(t('unmatchedDeletedMsg'))
+    if (selectedIds.value.length >= messages.value.length && page.value > 1) page.value--
+    await loadList()
+  } catch (error) {
+    ElMessage.error(error.message || t('deleteFailedMsg'))
+  } finally {
+    deleting.value = false
+  }
+}
+
+async function confirmDelete() {
+  return confirmDeleteRow(detail.value?.emailId)
 }
 
 onMounted(loadList)
@@ -152,8 +266,11 @@ onMounted(loadList)
 .page-header p, .message-summary span, time, .detail-meta dt { color: var(--muted); font-size: 13px; }
 .page-header p { margin: 0; }
 .page-header button svg { margin-inline-end: 6px; }
+.detail-actions-left { display: inline-flex; align-items: center; gap: 8px; }
+.batch-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; min-height: 28px; }
 .message-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.message-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px 24px; padding: 16px 20px; }
+.message-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px 18px; padding: 16px 20px; }
+.row-actions { display: inline-flex; align-items: center; gap: 4px; justify-self: end; }
 .message-row + .message-row { border-top: 1px solid var(--line); }
 .message-summary { display: grid; gap: 4px; overflow-wrap: anywhere; }
 .message-summary strong { font-size: 15px; margin-bottom: 2px; }

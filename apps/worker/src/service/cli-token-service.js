@@ -171,29 +171,6 @@ const cliTokenService = {
 		};
 	},
 
-	async rotate(c, userId) {
-		const { guard, values } = await buildIdentityGuard(c, userId);
-		const ready = await tableReady(c);
-		const material = await generateToken();
-		if (!ready) {
-			const updated = await c.env.db.prepare(`UPDATE user SET cli_token = ? WHERE ${guard}`)
-				.bind(material.hash, ...values).run();
-			if (Number(updated.meta?.changes || 0) !== 1) throw new BizError(t('authExpired'), 401);
-			return material.token;
-		}
-		const createdAt = Date.now();
-		const results = await c.env.db.batch([
-			c.env.db.prepare(`DELETE FROM cli_token WHERE user_id = ? AND EXISTS (SELECT 1 FROM user WHERE ${guard})`)
-				.bind(Number(userId), ...values),
-			c.env.db.prepare(`INSERT INTO cli_token(token_id, user_id, name, token_hash, scopes, created_at, last_used_at, expires_at)
-				SELECT ?, ?, '', ?, ?, ?, NULL, NULL WHERE EXISTS (SELECT 1 FROM user WHERE ${guard})`)
-				.bind(material.id, Number(userId), material.hash, JSON.stringify(CLI_TOKEN_SCOPES), createdAt, ...values),
-			c.env.db.prepare(`UPDATE user SET cli_token = '' WHERE ${guard}`).bind(...values),
-		]);
-		if (Number(results[1]?.meta?.changes || 0) !== 1) throw new BizError(t('authExpired'), 401);
-		return material.token;
-	},
-
 	async revoke(c, userId, tokenId) {
 		if (!await tableReady(c)) throw new BizError(t('cliTokenUpgradeRequired'), 503);
 		const id = typeof tokenId === 'string' ? tokenId.trim() : '';
@@ -212,19 +189,11 @@ const cliTokenService = {
 
 	async revokeAll(c, userId) {
 		const statements = await this.revokeAllStatements(c, [userId]);
-		await c.env.db.batch([
-			...statements,
-			c.env.db.prepare("UPDATE user SET cli_token = '' WHERE user_id = ? AND cli_token <> ''").bind(Number(userId)),
-		]);
+		if (statements.length) await c.env.db.batch(statements);
 	},
 
 	async hasAnyToken(c, userId) {
-		if (await tableReady(c)) {
-			const row = await c.env.db.prepare('SELECT 1 AS found FROM cli_token WHERE user_id = ? LIMIT 1')
-				.bind(Number(userId)).first();
-			return !!row;
-		}
-		const row = await c.env.db.prepare("SELECT 1 AS found FROM user WHERE user_id = ? AND cli_token <> '' LIMIT 1")
+		const row = await c.env.db.prepare('SELECT 1 AS found FROM cli_token WHERE user_id = ? LIMIT 1')
 			.bind(Number(userId)).first();
 		return !!row;
 	},
@@ -232,19 +201,6 @@ const cliTokenService = {
 	async verify(c, token) {
 		if (!token) return null;
 		const tokenHash = 'sha256$' + await cryptoUtils.hashSecret(token);
-		if (!await tableReady(c)) {
-			const userRow = await orm(c).select().from(user)
-				.where(and(
-					eq(user.cliToken, tokenHash),
-					eq(user.isDel, isDel.NORMAL),
-					eq(user.status, userConst.status.NORMAL),
-				)).get();
-			if (!userRow) return null;
-			return {
-				user: userRow,
-				token: { id: null, name: '', scopes: [...CLI_TOKEN_SCOPES], legacy: true },
-			};
-		}
 		const row = await c.env.db.prepare(`SELECT token_id AS id, user_id AS userId, name, scopes,
 				last_used_at AS lastUsedAt, expires_at AS expiresAt
 			FROM cli_token WHERE token_hash = ?`).bind(tokenHash).first();

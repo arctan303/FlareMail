@@ -10,7 +10,7 @@ import { readLimitedJson } from '../utils/req-utils';
 const MAX_LOGIN_BODY_BYTES = 16 * 1024;
 
 app.post('/login', async (c) => {
-	await securityService.rateLimit(c, 'LOGIN_RATE_LIMITER', 'login', 15);
+	await securityService.rateLimit(c, 'AUTH_RATE_LIMITER', 'login', 15);
 	const params = await readLimitedJson(c, MAX_LOGIN_BODY_BYTES, {
 		tooLargeMessage: 'Login request body is too large.',
 		invalidMessage: 'Invalid login request body.',

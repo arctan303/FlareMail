@@ -54,4 +54,11 @@ Internal incoming mail also follows the recipient mailbox's forwarding switch, u
 
 Changing your password invalidates old credentials, sessions and all personal CLI tokens. Sign in again and create a new token if needed. See [CLI / Agent](/docs/en/cli) for scripts.
 
-The lower-left user menu provides themes and shortcut help. Press C to compose, Ctrl / Command + K to search, and ? for shortcuts.
+The lower-left user menu provides themes and shortcut help. Full keyboard shortcuts are supported: in lists use `J`/`K` to move, `Enter` to open, `S` to star, and `D`/`Delete` to move to Trash (with 5s Undo); in reading view use `Esc` to go back, `R` to reply, `F` to forward, `S` to star, and `D` to delete; globally press `C` to compose, `Ctrl / Command + K` to search, and `?` for help.
+
+## v1.2.0 features
+
+- **Quick alias creation & copy**: In the mailbox filter dropdown at the top of the inbox, you can see alias display names, copy an address in one click, or create a new alias inline at the bottom.
+- **Per-mailbox signature**: Under Personal Settings → Mailbox Aliases, click **Signature** on any mailbox to edit and save (up to 2,000 characters). When composing or switching sender on a message without an existing signature, it is appended cleanly and remains editable.
+- **Raw headers & `.eml` export**: In the reading view toolbar, click **Raw headers** to inspect and copy headers in a monospace dialog, or **Export .eml** to download the message as an `.eml` file.
+- **Silent draft auto-save**: Compose drafts auto-save every 4 seconds (debounced) to user-isolated IndexedDB with an **Auto-saved** timestamp indicator.

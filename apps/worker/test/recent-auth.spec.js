@@ -31,11 +31,10 @@ async function api(path, options = {}, runtimeEnv = env) {
 }
 
 async function createUser(email, password) {
-	const salt = `recent-auth-salt-${email}`;
-	const hash = await cryptoUtils.genHashPassword(password, salt);
+	const { hash, salt } = await cryptoUtils.hashPassword(password);
 	const inserted = await env.db.prepare(
-		'INSERT INTO user (email, password, salt, cli_token) VALUES (?, ?, ?, ?) RETURNING user_id AS userId',
-	).bind(email, hash, salt, '').first();
+		'INSERT INTO user (email, password, salt) VALUES (?, ?, ?) RETURNING user_id AS userId',
+	).bind(email, hash, salt).first();
 	await env.db.prepare('INSERT INTO account (email, user_id) VALUES (?, ?)').bind(email, inserted.userId).run();
 	return inserted.userId;
 }
@@ -50,7 +49,7 @@ async function login(email, password) {
 		body: JSON.stringify({ email, password }),
 	}, {
 		...env,
-		LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+		AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 	});
 	expect(response.status).toBe(200);
 	expect((await response.clone().json()).code).toBe(200);
@@ -85,7 +84,6 @@ async function reauth(cookie, password, runtimeEnv = env) {
 beforeAll(async () => {
 	await dbInit.migrate(createTestContext());
 	await markInstalled(env);
-	await env.db.prepare('UPDATE admin_confirmation SET enabled = 1, window_minutes = 1440 WHERE id = 1').run();
 });
 
 describe('session-scoped recent authentication', () => {
@@ -141,14 +139,14 @@ describe('session-scoped recent authentication', () => {
 
 		const granted = await reauth(firstCookie, password, {
 			...env,
-			LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+			AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 		});
 		expect((await granted.json()).data.valid).toBe(true);
 
 		const firstStatus = await (await api('/api/my/reauth/status', { headers: { Cookie: firstCookie } })).json();
 		const secondStatus = await (await api('/api/my/reauth/status', { headers: { Cookie: secondCookie } })).json();
 		expect(firstStatus.data.valid).toBe(true);
-		expect(secondStatus.data).toMatchObject({ method: 'password', enabled: true, windowMinutes: 1440, valid: false, expiresAt: null });
+		expect(secondStatus.data).toMatchObject({ method: 'password', enabled: true, windowMinutes: 10, valid: false, expiresAt: null });
 	});
 
 	it('returns 403 for a wrong password without logging out the session', async () => {
@@ -160,7 +158,7 @@ describe('session-scoped recent authentication', () => {
 
 		const rejected = await reauth(cookie, 'recent-wrong-password', {
 			...env,
-			LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+			AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 		});
 		expect(rejected.status).toBe(403);
 		expect((await rejected.json()).code).toBe(403);
@@ -171,7 +169,7 @@ describe('session-scoped recent authentication', () => {
 			body: '{',
 		}, {
 			...env,
-			LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+			AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 		});
 		expect(malformed.status).toBe(403);
 
@@ -189,7 +187,7 @@ describe('session-scoped recent authentication', () => {
 
 		const response = await reauth(cookie, password, {
 			...env,
-			LOGIN_RATE_LIMITER: {
+			AUTH_RATE_LIMITER: {
 				limit: async ({ key }) => {
 					limiterKey = key;
 					return { success: false };
@@ -198,7 +196,7 @@ describe('session-scoped recent authentication', () => {
 		});
 		expect(response.status).toBe(429);
 		expect((await response.json()).code).toBe(429);
-		expect(limiterKey).toBe(`user:${userId}`);
+		expect(limiterKey).toBe(`reauth_password:user:${userId}`);
 	});
 
 	it('treats expired records as invalid and removes them', async () => {
@@ -218,7 +216,7 @@ describe('session-scoped recent authentication', () => {
 		}), { expirationTtl: 600 });
 
 		const status = await (await api('/api/my/reauth/status', { headers: { Cookie: cookie } })).json();
-		expect(status.data).toMatchObject({ method: 'password', enabled: true, windowMinutes: 1440, valid: false, expiresAt: null });
+		expect(status.data).toMatchObject({ method: 'password', enabled: true, windowMinutes: 10, valid: false, expiresAt: null });
 		expect(await env.kv.get(KvConst.RECENT_AUTH + hash)).toBeNull();
 	});
 
@@ -229,32 +227,27 @@ describe('session-scoped recent authentication', () => {
 		const cookie = await login(email, password);
 		await clearRecent(cookie);
 
-		const blocked = await api('/api/my/genCliToken', {
+		const blocked = await api('/api/my/cliTokens', {
 			method: 'POST',
-			headers: mutationHeaders(cookie),
+			headers: { ...mutationHeaders(cookie), 'Content-Type': 'application/json' },
+			body: JSON.stringify({ name: 'blocked-cli', scopes: ['mail:read'] }),
 		});
 		expect(blocked.status).toBe(428);
-		expect((await env.db.prepare('SELECT cli_token AS cliToken FROM user WHERE user_id = ?').bind(userId).first()).cliToken).toBe('');
 
 		await reauth(cookie, password, {
 			...env,
-			LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+			AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 		});
-		const first = await (await api('/api/my/genCliToken', {
+		const created = await (await api('/api/my/cliTokens', {
 			method: 'POST',
-			headers: mutationHeaders(cookie),
+			headers: { ...mutationHeaders(cookie), 'Content-Type': 'application/json' },
+			body: JSON.stringify({ name: 'active-cli', scopes: ['mail:read'] }),
 		})).json();
-		const second = await (await api('/api/my/genCliToken', {
-			method: 'POST',
-			headers: mutationHeaders(cookie),
-		})).json();
-		expect(first.data.token).not.toBe(second.data.token);
-		expect(await userService.verifyCliToken({ env }, first.data.token)).toBeNull();
-		expect((await userService.verifyCliToken({ env }, second.data.token)).userId).toBe(userId);
+		expect((await userService.verifyCliToken({ env }, created.data.token)).userId).toBe(userId);
 		const stored = await env.db.prepare('SELECT token_hash AS tokenHash FROM cli_token WHERE user_id = ?').bind(userId).all();
 		expect(stored.results).toHaveLength(1);
 		expect(stored.results[0].tokenHash).toMatch(/^sha256\$/);
-		expect(stored.results[0].tokenHash).not.toContain(second.data.token);
+		expect(stored.results[0].tokenHash).not.toContain(created.data.token);
 	});
 
 	it('allows CLI revocation without recent auth', async () => {
@@ -262,11 +255,16 @@ describe('session-scoped recent authentication', () => {
 		const password = 'recent-cli-revoke-password';
 		const userId = await createUser(email, password);
 		const cookie = await login(email, password);
-		const token = await userService.genCliToken({ env }, userId);
+		const created = await (await api('/api/my/cliTokens', {
+			method: 'POST',
+			headers: { ...mutationHeaders(cookie), 'Content-Type': 'application/json' },
+			body: JSON.stringify({ name: 'revoke-cli', scopes: ['mail:read'] }),
+		})).json();
+		const token = created.data.token;
 		await clearRecent(cookie);
 
-		const response = await api('/api/my/revokeCliToken', {
-			method: 'POST',
+		const response = await api(`/api/my/cliTokens/${created.data.item.id}`, {
+			method: 'DELETE',
 			headers: mutationHeaders(cookie),
 		});
 		expect(response.status).toBe(200);
@@ -292,7 +290,7 @@ describe('session-scoped recent authentication', () => {
 
 		await reauth(cookie, password, {
 			...env,
-			LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+			AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 		});
 		const changed = await api('/api/my/resetPassword', {
 			method: 'PUT',

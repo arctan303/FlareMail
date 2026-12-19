@@ -51,7 +51,7 @@
           <summary>{{ $t('sysGoogleRedirectSummary') }}</summary>
           <Icon icon="solar:info-circle-linear" width="16" height="16" class="callout-icon" />
           <div class="callout-content">
-            <p><strong>{{ $t('sysGoogleConsoleTitle') }}</strong>{{ $t('sysGoogleConsoleBody') }}</p>
+            <p>{{ $t('sysGoogleConsoleBody') }}</p>
             <div class="callback-snippets">
               <span class="field-label">{{ $t('sysGoogleLoginCallback') }}</span>
               <div class="code-snippet-row">

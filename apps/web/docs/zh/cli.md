@@ -73,7 +73,7 @@ curl 'https://mail.example.com/api/cli/emails?page=1&size=20&type=0&accountId=1'
 | PUT | https://mail.example.com/api/cli/emails/:id/read | `mail:modify` | 标记已读；可选 JSON Body `{"unread":true}` 标记为未读 |
 | DELETE | https://mail.example.com/api/cli/emails/:id | `mail:modify` | 移入废纸篓（软删除） |
 
-默认配置按用户共享频控：CLI 查询、读取、标记与删除等共用 CLI_RATE_LIMITER（120 次/分钟），附件库上传、删除与附件下载共用 EMAIL_RATE_LIMITER（60 次/分钟），发送与回复共用 SEND_RATE_LIMITER（10 次/分钟）；同用户的相关 Web 操作也计入对应额度。实际取决于实例绑定配置；**缺少所需的原生限流绑定时接口直接返回 503，不会回退到应用内频控**，不能把这些数字当作每个接口的独立额度。
+默认配置按用户共享 3 个限流绑定：`AUTH_RATE_LIMITER`（15 次/分钟，登录/鉴权）、`SEND_RATE_LIMITER`（15 次/分钟，发送与回复）、`API_RATE_LIMITER`（300 次/分钟，查询/读取/标记/删除/附件库）；同用户的相关 Web 操作也计入对应额度。实际取决于实例绑定配置；**缺少所需的原生限流绑定时接口直接返回 503，不会回退到应用内频控**，不能把这些数字当作每个接口的独立额度。
 
 ## 邮箱概览
 

@@ -9,7 +9,6 @@
     "dev": "node ../../scripts/worker.mjs dev",
     "test": "vitest run",
     "test:watch": "vitest",
-    "deploy:test": "wrangler deploy --config wrangler-test.toml",
     "deploy": "node ../../scripts/worker.mjs deploy",
     "start": "node ../../scripts/worker.mjs dev"
   },

@@ -12,12 +12,6 @@ export const accountConst = {
 	}
 }
 
-export const roleConst = {
-}
-
-export const permConst = {
-}
-
 export const emailConst = {
 	type: {
 		SEND: 1,

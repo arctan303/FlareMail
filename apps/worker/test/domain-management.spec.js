@@ -7,13 +7,14 @@ import { DOMAIN_TRIGGERS } from '../src/init/domain-schema';
 import managedDomainService from '../src/service/managed-domain-service';
 import cryptoUtils from '../src/utils/crypto-utils';
 import KvConst from '../src/const/kv-const';
+import KvConst from '../src/const/kv-const';
 import { markInstalled } from './installed-instance';
 import emailSendService from '../src/service/email-send-service';
 import emailService from '../src/service/email-service';
 import settingService from '../src/service/setting-service';
 
 const PASSWORD='domain-management-fixture-password';
-const runtime={...env,LOGIN_RATE_LIMITER:{limit:async()=>({success:true})},EMAIL_RATE_LIMITER:{limit:async()=>({success:true})}};
+const runtime={...env,AUTH_RATE_LIMITER:{limit:async()=>({success:true})},API_RATE_LIMITER:{limit:async()=>({success:true})}};
 function context(userId) { const values=new Map([['user',{userId}]]); return {env:runtime,get:key=>values.get(key),set:(key,value)=>values.set(key,value)}; }
 async function request(path,{method='GET',cookie,body,origin='http://localhost',token}={}) {
 	const execution=createExecutionContext();
@@ -40,7 +41,6 @@ beforeEach(async()=>{
 	await markInstalled(env,['example.com','old.test','new.test'],[]);
 	await env.kv.delete(KvConst.SETTING);
 	await env.db.prepare("UPDATE setting SET resend_tokens='{}'").run();
-	await env.db.prepare('UPDATE admin_confirmation SET enabled=1,revision=0 WHERE id=1').run();
 	admin=await identity('admin@example.com',true); member=await identity('person@old.test');
 	adminCookie=await login('admin@example.com'); memberCookie=await login('person@old.test');
 });
@@ -92,7 +92,7 @@ describe.sequential('domain lifecycle and identity migration',()=>{
 		expect((await apply(input,{fingerprint:crypto.randomUUID()})).status).toBe(409);
 		const plan=await preview(input);
 		expect((await apply({...input,enabled:true},plan)).status).toBe(409);
-		await env.db.prepare('UPDATE admin_confirmation SET revision=revision+1').run();
+		await env.kv.delete(KvConst.RECENT_AUTH+await cryptoUtils.hashSecret(adminCookie.slice(adminCookie.indexOf('=')+1)));
 		expect((await apply(input,plan)).status).toBe(428);
 		expect((await managedDomainService.get(context())).entries.find(row=>row.domain==='old.test').enabled).toBe(true);
 	});
@@ -113,7 +113,7 @@ describe.sequential('domain lifecycle and identity migration',()=>{
 		await env.db.prepare(`UPDATE setting SET resend_tokens='{"old.test":"old-private-key","new.test":"target-private-key"}'`).run();
 		const result=await perform('rename',{targetDomain:'Renamed.TEST'});
 		expect(result).toMatchObject({migratedAccountCount:2,migratedUserCount:1,reauthRequired:false});
-		expect(await env.db.prepare('SELECT email,cli_token AS token FROM user WHERE user_id=?').bind(member.userId).first()).toEqual({email:'person@renamed.test',token:''});
+		expect(await env.db.prepare('SELECT email FROM user WHERE user_id=?').bind(member.userId).first()).toEqual({email:'person@renamed.test'});
 		expect(await env.db.prepare('SELECT COUNT(*) AS n FROM cli_token WHERE user_id=?').bind(member.userId).first()).toEqual({n:0});
 		expect(await env.db.prepare('SELECT email,is_del FROM account WHERE account_id=?').bind(alias.id).first()).toEqual({email:'archived@renamed.test',is_del:1});
 		expect(await env.db.prepare('SELECT user_id,account_id,to_email,content FROM email WHERE email_id=?').bind(mail.id).first()).toEqual({user_id:member.userId,account_id:member.accountId,to_email:'person@old.test',content:'<p>old.test</p>'});
@@ -176,22 +176,5 @@ describe.sequential('domain lifecycle and identity migration',()=>{
 		expect(result.reauthRequired).toBe(true);
 		expect((await request('/my/loginUserInfo',{cookie:adminCookie})).status).toBe(401);
 		await login('admin@admin-new.test');
-	});
-	it('upgrades intact 327 additively, remains compatible beforehand, and refuses forged migration structure',async()=>{
-		for(const name of Object.keys(DOMAIN_TRIGGERS)) await env.db.prepare(`DROP TRIGGER ${name}`).run();
-		await env.db.prepare('ALTER TABLE managed_domain DROP COLUMN enabled').run();
-		await env.db.prepare('DELETE FROM schema_migrations WHERE version=328').run();
-		expect((await dbInit.setupStatus(context())).upgradeBlocking).toBe(false);
-		expect((await managedDomainService.get(context())).managementReady).toBe(false);
-		await expect(managedDomainService.preview(context(admin.userId),await operation('delete'))).rejects.toMatchObject({code:503});
-		await dbInit.migrate(context());await dbInit.migrate(context());
-		expect(await dbInit.v3_28Applied(context())).toBe(true);
-		expect((await managedDomainService.get(context())).entries.every(row=>row.enabled)).toBe(true);
-		expect((await env.db.prepare('SELECT email FROM user WHERE user_id=?').bind(member.userId).first()).email).toBe('person@old.test');
-		await env.db.prepare('DROP TRIGGER domain_account_insert').run();
-		await env.db.prepare('CREATE TRIGGER domain_account_insert BEFORE INSERT ON account BEGIN SELECT 1; END').run();
-		expect(await dbInit.v3_28Applied(context())).toBe(false);
-		await expect(dbInit.v3_28DB(context())).rejects.toThrow('manual recovery');
-		await env.db.prepare('DROP TRIGGER domain_account_insert').run();await env.db.prepare(DOMAIN_TRIGGERS.domain_account_insert).run();
 	});
 });

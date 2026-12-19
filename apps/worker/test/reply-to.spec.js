@@ -3,6 +3,7 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import worker from '../src';
 import { dbInit } from '../src/init/init';
+import cliTokenService from '../src/service/cli-token-service';
 import emailService from '../src/service/email-service';
 import cryptoUtils from '../src/utils/crypto-utils';
 import userService from '../src/service/user-service';
@@ -11,9 +12,9 @@ import { markInstalled } from './installed-instance';
 const runtime = {
 	...env,
 	SETUP_SECRET: undefined,
-	LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+	AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 	SEND_RATE_LIMITER: { limit: async () => ({ success: true }) },
-	EMAIL_RATE_LIMITER: { limit: async () => ({ success: true }) },
+	API_RATE_LIMITER: { limit: async () => ({ success: true }) },
 };
 const context = () => { const values = new Map(); return { env, get: key => values.get(key), set: (key, value) => values.set(key, value) }; };
 
@@ -56,8 +57,8 @@ describe.sequential('Reply-To compatibility and reply recipients', () => {
 		owner = await createMailbox(ownerAddress, 1);
 		const foreign = await createMailbox(firstReply);
 		await createMailbox(secondReply);
-		token = await userService.genCliToken({ env }, owner.userId);
-		foreignToken = await userService.genCliToken({ env }, foreign.userId);
+		token = (await cliTokenService.create(context(), owner.userId, { name: 'owner', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
+		foreignToken = (await cliTokenService.create(context(), foreign.userId, { name: 'foreign', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
 	});
 
 	it('persists all valid inbound Reply-To addresses and exposes them through normal and CLI reads', async () => {
@@ -153,47 +154,5 @@ describe.sequential('Reply-To compatibility and reply recipients', () => {
 		}, [], '')).rejects.toThrow();
 		const count = await env.db.prepare('SELECT COUNT(*) AS total FROM email WHERE subject = ?').bind(subject).first();
 		expect(count.total).toBe(0);
-	});
-
-	it('keeps real schema 324 inbound and reads compatible while projecting an empty Reply-To', async () => {
-		await env.db.batch([
-			env.db.prepare('DELETE FROM schema_migrations WHERE version = 325'),
-			env.db.prepare('ALTER TABLE email DROP COLUMN reply_to'),
-		]);
-		try {
-			const raw = [
-				'From: Legacy Sender <legacy-inbound@outside.test>',
-				`To: ${ownerAddress}`,
-				`Reply-To: Team A <${firstReply}>`,
-				'Message-ID: <reply-to-324@outside.test>',
-				'Subject: Reply-To schema 324 fixture',
-				'Content-Type: text/plain; charset=utf-8',
-				'',
-				'legacy body remains readable',
-			].join('\r\n');
-			const bytes = new TextEncoder().encode(raw);
-			const message = {
-				from: 'legacy-inbound@outside.test',
-				to: ownerAddress,
-				rawSize: bytes.byteLength,
-				raw: new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } }),
-				setReject: vi.fn(),
-				forward: vi.fn(),
-			};
-			await worker.email(message, runtime, createExecutionContext());
-			expect(message.setReject).not.toHaveBeenCalled();
-			const list = await emailService.list(context(), { accountId: owner.accountId, type: 0, size: 20 }, owner.userId);
-			const row = list.list.find(item => item.subject === 'Reply-To schema 324 fixture');
-			expect(row.replyTo).toEqual([]);
-			expect(row.text).toContain('legacy body remains readable');
-			const detail = await api(`/cli/emails/${row.emailId}`, token);
-			expect(detail.status).toBe(200);
-			const detailBody = (await detail.json()).data;
-			expect(detailBody.replyTo).toEqual([]);
-			expect(detailBody.body).toContain('legacy body remains readable');
-		} finally {
-			await dbInit.migrate(context());
-		}
-		expect(await emailService.hasReplyToColumn(context())).toBe(true);
 	});
 });

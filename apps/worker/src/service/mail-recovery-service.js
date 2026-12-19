@@ -17,7 +17,7 @@ async function recoveryReady(c) {
 	const columns = (await c.env.db.prepare("PRAGMA table_info('email')").all()).results || [];
 	return columns.some(column => column.name === 'deleted_at' && column.type === 'TEXT')
 		&& columns.some(column => column.name === 'trash_revision' && column.type === 'INTEGER' && column.notnull === 1)
-		&& !!await c.env.db.prepare('SELECT 1 AS ready FROM schema_migrations WHERE version=329').first();
+		&& !!await c.env.db.prepare('SELECT 1 AS ready FROM schema_migrations WHERE version >= 329 LIMIT 1').first();
 }
 async function requireRecoverySchema(c) {
 	if (!await recoveryReady(c)) throw new BizError('Apply database upgrade 329 before using Trash.', 503);
@@ -161,12 +161,26 @@ const mailRecoveryService = {
 	async cleanup(c) {
 		if (!await recoveryReady(c)) return { deletedCount: 0, upgradeRequired: true };
 		const expired = "e.is_del=1 AND e.status<>6 AND e.deleted_at IS NOT NULL AND e.deleted_at<=datetime('now','-30 days')";
-		const rows = await c.env.db.prepare(`SELECT e.email_id AS id FROM email e WHERE ${expired} ORDER BY e.deleted_at,e.email_id LIMIT 90`).all();
-		const ids = rows.results.map(row => row.id);
-		if (!ids.length) return { deletedCount: 0 };
-		const where = `${expired} AND e.email_id IN (${ids.map(() => '?').join(',')})`;
-		try { return await deleteWhere(c, where, ids, ids.length); }
-		catch (error) { if (error?.code === 409) return { deletedCount: 0, changed: true }; throw error; }
+		const batchSize = 90;
+		const maxBatches = 20;
+		const emailIds = [];
+		let deletedCount = 0;
+		for (let batch = 0; batch < maxBatches; batch++) {
+			const rows = await c.env.db.prepare(`SELECT e.email_id AS id FROM email e WHERE ${expired} ORDER BY e.deleted_at,e.email_id LIMIT ?`).bind(batchSize).all();
+			const ids = rows.results.map(row => row.id);
+			if (!ids.length) break;
+			const where = `${expired} AND e.email_id IN (${ids.map(() => '?').join(',')})`;
+			try {
+				const deleted = await deleteWhere(c, where, ids, ids.length);
+				deletedCount += deleted.deletedCount;
+				emailIds.push(...deleted.emailIds);
+				if (ids.length < batchSize) break;
+			} catch (error) {
+				if (error?.code === 409) return { emailIds, deletedCount, changed: true };
+				throw error;
+			}
+		}
+		return { emailIds, deletedCount };
 	},
 
 	async aliases(c, params, userId) {

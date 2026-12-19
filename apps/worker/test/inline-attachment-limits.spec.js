@@ -58,13 +58,13 @@ describe('inline attachment preparation', () => {
 
 	it('fetches and hashes one owned object once across legacy, private, and plain references', async () => {
 		const { metadata, get, hash } = prepare();
-		const html = `<img src="https://files.example/${key}"><img src="/api/attachment/${encodeURIComponent(key)}"><img src="${key}">`;
+		const html = `<img src="/api/attachment/${encodeURIComponent(key)}"><img src="${key}">`;
 		const result = await attService.toImageUrlHtml(context, html, 7);
 		expect(metadata).toHaveBeenCalledWith(context, [key], 7);
 		expect(get).toHaveBeenCalledTimes(1);
 		expect(hash).toHaveBeenCalledTimes(1);
-		expect(result.imageDataList).toHaveLength(3);
-		expect(new Set(result.imageDataList.map(image => image.contentId)).size).toBe(3);
+		expect(result.imageDataList).toHaveLength(2);
+		expect(new Set(result.imageDataList.map(image => image.contentId)).size).toBe(2);
 		expect(result.imageDataList.every(image => image.key === 'attachments/copied.png')).toBe(true);
 		for (const image of result.imageDataList) expect(result.html).toContain(`cid:${image.contentId}`);
 	});

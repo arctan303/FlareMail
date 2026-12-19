@@ -59,7 +59,7 @@ const TOOLS = [
 		description: 'Get the token owner\'s mailbox summary: login email, send quota usage (sendCount/sendLimit), effective default sender account ID, and every active mailbox with isDefaultSend, isPrimary, domainEnabled and inbox unreadCount.',
 		inputSchema: { type: 'object', properties: {}, additionalProperties: false },
 		handler: async (c) => {
-			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-overview', 120);
+			await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-overview', 120);
 			return await cliService.overview(c, userContext.getUserId(c));
 		}
 	},
@@ -82,7 +82,7 @@ const TOOLS = [
 			additionalProperties: false
 		},
 		handler: async (c, args) => {
-			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-emails', 120);
+			await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-emails', 120);
 			return await cliService.listEmails(c, userContext.getUserId(c), args);
 		}
 	},
@@ -99,7 +99,7 @@ const TOOLS = [
 			additionalProperties: false
 		},
 		handler: async (c, args) => {
-			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-email-detail', 120);
+			await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-email-detail', 120);
 			return await cliService.getEmail(c, userContext.getUserId(c), args.emailId);
 		}
 	},
@@ -116,7 +116,7 @@ const TOOLS = [
 			additionalProperties: false
 		},
 		handler: async (c, args) => {
-			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-attachment-list', 120);
+			await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-attachment-list', 120);
 			return await cliService.listAttachments(c, userContext.getUserId(c), args);
 		}
 	},
@@ -134,7 +134,7 @@ const TOOLS = [
 			additionalProperties: false
 		},
 		handler: async (c, args) => {
-			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-attachment-download', 120);
+			await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-attachment-download', 120);
 			return await cliService.getAttachment(c, userContext.getUserId(c), args.attachmentId, { includeContent: args.includeContent === true });
 		}
 	},
@@ -152,7 +152,7 @@ const TOOLS = [
 			additionalProperties: false
 		},
 		handler: async (c, args) => {
-			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-email-read', 120);
+			await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-email-read', 120);
 			const userId = userContext.getUserId(c);
 			await cliService.markEmailRead(c, userId, args.emailId, { unread: args.unread === true });
 			return { id: args.emailId, unread: args.unread === true };
@@ -171,7 +171,7 @@ const TOOLS = [
 			additionalProperties: false
 		},
 		handler: async (c, args) => {
-			await securityService.rateLimit(c, 'CLI_RATE_LIMITER', 'cli-email-delete', 120);
+			await securityService.rateLimit(c, 'API_RATE_LIMITER', 'cli-email-delete', 120);
 			const userId = userContext.getUserId(c);
 			await cliService.deleteEmail(c, userId, args.emailId);
 			return { id: args.emailId, deleted: true };
@@ -249,7 +249,7 @@ const TOOLS = [
 			additionalProperties: false
 		},
 		handler: async (c, args) => {
-			await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'mcp-attachment-upload', 60);
+			await securityService.rateLimit(c, 'API_RATE_LIMITER', 'mcp-attachment-upload', 60);
 			const [item] = await cliService.uploadAttachments(c, userContext.getUserId(c), [args]);
 			return item;
 		}
@@ -267,7 +267,7 @@ const TOOLS = [
 			additionalProperties: false
 		},
 		handler: async (c, args) => {
-			await securityService.rateLimit(c, 'EMAIL_RATE_LIMITER', 'mcp-attachment-delete', 60);
+			await securityService.rateLimit(c, 'API_RATE_LIMITER', 'mcp-attachment-delete', 60);
 			await cliService.deleteAttachment(c, userContext.getUserId(c), args.attachmentId);
 			return { id: args.attachmentId, deleted: true };
 		}

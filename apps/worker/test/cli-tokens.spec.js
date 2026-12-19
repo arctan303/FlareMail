@@ -13,11 +13,9 @@ const allow = { limit: async () => ({ success: true }) };
 const runtime = {
 	...env,
 	SETUP_SECRET: undefined,
-	LOGIN_RATE_LIMITER: allow,
-	EMAIL_RATE_LIMITER: allow,
+	AUTH_RATE_LIMITER: allow,
+	API_RATE_LIMITER: allow,
 	SEND_RATE_LIMITER: allow,
-	SETUP_RATE_LIMITER: allow,
-	SETUP_STATUS_RATE_LIMITER: allow,
 };
 const context = () => { const values = new Map(); return { env: runtime, get: key => values.get(key), set: (key, value) => values.set(key, value) }; };
 
@@ -76,7 +74,6 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-	await env.db.prepare('UPDATE admin_confirmation SET enabled = 0').run();
 	await env.db.prepare('DELETE FROM cli_token').run();
 	await env.db.prepare('DELETE FROM email WHERE user_id = ?').bind(ownerId).run();
 	emailId = (await env.db.prepare(`INSERT INTO email(user_id,account_id,type,status,send_email,to_email,subject,text,unread)
@@ -114,8 +111,6 @@ describe.sequential('named CLI tokens with scopes', () => {
 			expect(row.tokenHash).not.toContain(first.body.data.token);
 			expect(row.tokenHash).not.toContain(second.body.data.token);
 		}
-		const storedUser = await env.db.prepare('SELECT cli_token AS legacy FROM user WHERE user_id = ?').bind(ownerId).first();
-		expect(storedUser.legacy).toBe('');
 
 		const revoked = await api(`/my/cliTokens/${first.body.data.item.id}`, { method: 'DELETE', cookie: ownerCookie });
 		expect(revoked.status).toBe(200);
@@ -294,7 +289,6 @@ describe.sequential('named CLI tokens with scopes', () => {
 	});
 
 	it('requires recent authentication before creating a token when the policy is enabled', async () => {
-		await env.db.prepare('UPDATE admin_confirmation SET enabled = 1, window_minutes = 1440, revision = 0').run();
 		await env.kv.delete(KvConst.RECENT_AUTH + await cryptoUtils.hashSecret(ownerCookie.slice(ownerCookie.indexOf('=') + 1)));
 		const blocked = await createToken('Guarded', ['mail:read']);
 		expect(blocked.status).toBe(428);
@@ -304,6 +298,5 @@ describe.sequential('named CLI tokens with scopes', () => {
 		expect(reauth.status).toBe(200);
 		const allowed = await createToken('Guarded', ['mail:read']);
 		expect(allowed.status).toBe(200);
-		await env.db.prepare('UPDATE admin_confirmation SET enabled = 0').run();
 	});
 });

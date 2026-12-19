@@ -45,7 +45,7 @@ function jumpContent(email) {
   Object.assign(emailStore.contentData, {
     email, delType: 'logic', showStar: true, showReply: true, showUnread: true
   });
-  router.push('/message');
+  router.push(email?.emailId ? `/message/${email.emailId}` : '/message');
 }
 
 function cancelStar(email) {

@@ -13,7 +13,7 @@ const router=createRouter({
     routes:[
         {path:'/',name:'layout',redirect:'/inbox',component:()=>import('@/layout/index.vue'),children:[
             mail('/inbox','email','inbox',()=>import('@/views/email/index.vue')),
-            mail('/message','content','message',()=>import('@/views/content/index.vue')),
+            mail('/message/:id?','content','message',()=>import('@/views/content/index.vue')),
             mail('/sent','send','sent',()=>import('@/views/send/index.vue')),
             mail('/drafts','draft','drafts',()=>import('@/views/draft/index.vue')),
             mail('/starred','star','star',()=>import('@/views/star/index.vue')),

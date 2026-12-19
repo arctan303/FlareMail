@@ -12,9 +12,9 @@ import {
   unmatchedAttachmentDownloadUrl,
 } from '../src/utils/attachment-library.js';
 
-test('attachment references accept the current and legacy id fields', () => {
-  assert.equal(attachmentReferenceId({ attachmentId: 'a', savedAttachmentId: 'b' }), 'a');
-  assert.equal(attachmentReferenceId({ savedAttachmentId: 'legacy' }), 'legacy');
+test('attachment references accept the attachmentId field', () => {
+  assert.equal(attachmentReferenceId({ attachmentId: 'a' }), 'a');
+  assert.equal(attachmentReferenceId({ savedAttachmentId: 'legacy' }), null);
   assert.equal(attachmentReferenceId({ filename: 'inline.txt' }), null);
   assert.equal(attachmentReferenceId(null), null);
 });

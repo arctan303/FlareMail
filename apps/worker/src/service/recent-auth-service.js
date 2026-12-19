@@ -2,14 +2,15 @@ import BizError from '../error/biz-error';
 import KvConst from '../const/kv-const';
 import constant from '../const/constant';
 import sessionService from './session-service';
-import confirmationPolicyService from './confirmation-policy-service';
 import { isAdmin } from '../security/admin-identity';
 import userService from './user-service';
 import cryptoUtils from '../utils/crypto-utils';
 import { isDel, userConst } from '../const/entity-const';
 
-// Version 2 replaces both the fixed ten-minute and administrator-only proofs.
+// Fixed 10-minute recent authentication window for high-risk actions.
 const RECENT_AUTH_VERSION = 2;
+const FIXED_WINDOW_MINUTES = 10;
+const FIXED_POLICY = { enabled: true, windowMinutes: FIXED_WINDOW_MINUTES, revision: 1 };
 const REQUIRED_METHOD = 'password';
 const SESSION_HASH_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -33,9 +34,8 @@ function proofExpiry(authenticatedAt, policy, session) {
 
 const recentAuthService = {
 	async status(c, session = c.get('session'), userId = c.get('user')?.userId) {
-		// A disabled policy skips only reauthentication, never session validation.
 		requireSession(session, userId);
-		const policy = await confirmationPolicyService.read(c);
+		const policy = FIXED_POLICY;
 		const key = recentAuthKey(session.hash);
 		const record = await c.env.kv.get(key, { type: 'json' });
 		const now = Date.now();
@@ -52,7 +52,7 @@ const recentAuthService = {
 
 	async grant(c, session = c.get('session'), userId = c.get('user')?.userId) {
 		requireSession(session, userId);
-		const policy = await confirmationPolicyService.read(c);
+		const policy = FIXED_POLICY;
 		const authenticatedAt = Date.now();
 		const expiresAt = proofExpiry(authenticatedAt, policy, session);
 		await c.env.kv.put(recentAuthKey(session.hash), JSON.stringify({

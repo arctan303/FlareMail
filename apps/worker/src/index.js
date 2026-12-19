@@ -26,10 +26,6 @@ export default {
 	},
 	email: email,
 	async scheduled(c, env, ctx) {
-		if (c.cron === '* * * * *') {
-			await mailRecoveryService.cleanup({ env });
-			return;
-		}
 		await userService.resetDaySendCount({ env })
 		await mailRecoveryService.cleanup({ env })
 		await emailService.cleanupSendRequests({ env })

@@ -192,14 +192,6 @@ export function setUserLocale(locale, config = {}) {
     return http.put('/my/locale', { locale }, config);
 }
 
-export function genCliToken(config = {}) {
-    return http.post('/my/genCliToken', undefined, config);
-}
-
-export function revokeCliToken(config = {}) {
-    return http.post('/my/revokeCliToken', undefined, config);
-}
-
 export function cliTokenList(config = {}) {
     return http.get('/my/cliTokens', config);
 }

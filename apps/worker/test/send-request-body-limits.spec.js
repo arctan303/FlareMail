@@ -6,7 +6,7 @@ import app from '../src/hono/webs';
 import { dbInit } from '../src/init/init';
 import emailService from '../src/service/email-service';
 import emailSendService from '../src/service/email-send-service';
-import userService from '../src/service/user-service';
+import cliTokenService from '../src/service/cli-token-service';
 import cryptoUtils from '../src/utils/crypto-utils';
 import KvConst from '../src/const/kv-const';
 import { MAX_SEND_BODY_BYTES } from '../src/api/send-body';
@@ -21,9 +21,9 @@ const PASSWORD = 'send-body-fixture-password';
 const runtime = {
 	...env,
 	SETUP_SECRET: undefined,
-	LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+	AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 	SEND_RATE_LIMITER: { limit: async () => ({ success: true }) },
-	EMAIL_RATE_LIMITER: { limit: async () => ({ success: true }) },
+	API_RATE_LIMITER: { limit: async () => ({ success: true }) },
 };
 const context = () => {
 	const values = new Map();
@@ -132,7 +132,7 @@ beforeAll(async () => {
 	}));
 	expect(login.status).toBe(200);
 	cookie = login.headers.get('set-cookie').split(';')[0];
-	token = await userService.genCliToken({ env }, userId);
+	token = (await cliTokenService.create(context(), userId, { name: 'send-body', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
 	await env.db.prepare('UPDATE setting SET resend_tokens = ?').bind(JSON.stringify({ 'example.com': 'fixture-token' })).run();
 	await env.kv.delete(KvConst.SETTING);
 });

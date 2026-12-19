@@ -13,5 +13,6 @@ export const account = sqliteTable('account', {
 	isDel: integer('is_del').default(0).notNull(),
 	forwardStatus: integer('forward_status').default(0).notNull(),
 	isDefaultSend: integer('is_default_send').default(0).notNull(),
+	signature: text('signature').default('').notNull(),
 });
 export default account

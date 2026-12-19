@@ -20,7 +20,6 @@
     "storage:migrate": "node --experimental-sqlite scripts/storage-migrate.mjs",
     "build": "pnpm --filter web build",
     "deploy": "pnpm --filter worker run deploy",
-    "deploy:test": "pnpm --filter worker run deploy:test",
     "dev:pages": "pnpm --filter web run dev:pages",
     "build:pages": "pnpm --filter web run build:pages",
     "preview:pages": "pnpm --filter web run preview:pages"

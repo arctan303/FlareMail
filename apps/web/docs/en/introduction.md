@@ -68,7 +68,7 @@ FlareMail/
 └─ pnpm-lock.yaml   # Single root lockfile
 ```
 
-Frontend production builds output to `apps/worker/dist`; deployment always targets a single unified Worker. Private instance configuration is stored in `apps/worker/wrangler.toml`, and local secrets are stored in `apps/worker/.dev.vars` (both are gitignored).
+Frontend production builds output to `apps/worker/dist`; deployment always targets a single unified Worker. Production configuration uses the root `wrangler.jsonc`, local development uses `apps/worker/wrangler-dev.toml`, and local secrets are stored in `apps/worker/.dev.vars` (not committed to Git).
 
 The online experience reuses frontend components and builds independently as a static Pages site. The real mailbox remains a single Worker.
 

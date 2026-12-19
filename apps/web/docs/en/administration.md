@@ -60,4 +60,8 @@ See [receiving setup](/docs/en/receiving) for filters, unknown recipients and fo
 
 ## Sensitive changes
 
-Confirm your password when prompted for secrets, primary-address migration or deletion. After an administrator migrates a primary address, the user signs in again with the new address and existing password. Pinning a mailbox or selecting a sender does not migrate the login identity.
+Confirm your password when prompted for secrets, primary-address migration or deletion (fixed 10-minute re-authentication window). After an administrator migrates a primary address, the user signs in again with the new address and existing password.
+
+## Promote quarantined addresses to aliases
+
+In the quarantine list and detail dialog, click **Create alias** to add the unmatched recipient address directly to the current administrator account. Clear errors are shown if the alias already exists or the domain is disabled. The quarantine view also supports quick single-row and batch deletion.

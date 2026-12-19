@@ -1,5 +1,5 @@
 const SECTION_FIELDS = {
-    core: ['receive', 'send', 'loginDomain', 'r2Domain'],
+    core: ['receive', 'send', 'loginDomain'],
     channels: ['mailProvider'],
     mail: ['blackFrom', 'blackSubject', 'blackContent'],
     auth: ['googleOauthEnabled', 'googleClientId'],
@@ -16,7 +16,7 @@ export function buildSettingPatch(section, form, baseline, extras = {}) {
     const previous = section === 'brand' ? extras.brandBaseline : baseline;
     const result = {};
     for (const key of SECTION_FIELDS[section] || []) {
-        const normalize = value => ['googleClientId', 'r2Domain'].includes(key) ? String(value || '').trim() : value;
+        const normalize = value => key === 'googleClientId' ? String(value || '').trim() : value;
         const value = normalize(current?.[key]);
         if (value !== undefined && JSON.stringify(value) !== JSON.stringify(normalize(previous?.[key]))) result[key] = value;
     }

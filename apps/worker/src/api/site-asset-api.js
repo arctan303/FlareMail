@@ -63,7 +63,7 @@ async function writeAndVerify(c, entries) {
 }
 
 app.post('/setting/brand-assets', async c => {
-	await securityService.rateLimit(c, 'BRAND_ASSET_RATE_LIMITER', 'brand-asset-upload', 10);
+	await securityService.rateLimit(c, 'AUTH_RATE_LIMITER', 'brand-asset-upload', 10);
 	const contentLength = Number(c.req.header('content-length') || 0);
 	if (contentLength > MAX_MULTIPART_BYTES) throw new BizError('Brand asset upload is too large.', 413);
 	const body = await c.req.parseBody({ all: true });

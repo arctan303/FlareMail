@@ -16,6 +16,41 @@ import { inboundAttachmentLimitReason, inboundRawLimitReason } from '../utils/in
 import managedDomainService from '../service/managed-domain-service';
 import { markExternalIngress } from '../utils/mail-ingress';
 
+const RAW_HEADER_ALLOWLIST = new Map([
+	['received', 'Received'],
+	['received-spf', 'Received-SPF'],
+	['authentication-results', 'Authentication-Results'],
+	['dkim-signature', 'DKIM-Signature'],
+	['return-path', 'Return-Path'],
+	['message-id', 'Message-ID'],
+	['date', 'Date'],
+	['from', 'From'],
+	['to', 'To'],
+	['cc', 'Cc'],
+	['reply-to', 'Reply-To'],
+	['subject', 'Subject'],
+	['list-unsubscribe', 'List-Unsubscribe'],
+]);
+const MAX_RAW_HEADERS_BYTES = 16 * 1024;
+
+function captureRawHeaders(parsedHeaders = []) {
+	const encoder = new TextEncoder();
+	const lines = [];
+	let bytes = 0;
+	for (const header of parsedHeaders || []) {
+		const rawKey = String(header?.key || '').trim();
+		const canonicalKey = RAW_HEADER_ALLOWLIST.get(rawKey.toLowerCase());
+		if (!canonicalKey) continue;
+		const value = String(header?.value ?? '').replace(/[\r\n]+/g, ' ').trim();
+		const line = `${canonicalKey}: ${value}`;
+		const lineBytes = encoder.encode(lines.length > 0 ? `\r\n${line}` : line).byteLength;
+		if (bytes + lineBytes > MAX_RAW_HEADERS_BYTES) break;
+		lines.push(line);
+		bytes += lineBytes;
+	}
+	return lines.join('\r\n');
+}
+
 export async function email(message, env, ctx) {
 	try {
 		const rawLimitReason = inboundRawLimitReason(Number(message.rawSize));
@@ -26,7 +61,6 @@ export async function email(message, env, ctx) {
 
 		const {
 			receive,
-			r2Domain,
 			blackSubject,
 			blackContent,
 			blackFrom
@@ -113,7 +147,8 @@ export async function email(message, env, ctx) {
 			userId: account ? account.userId : 0,
 			accountId: account ? account.accountId : 0,
 			isDel: isDel.DELETE,
-			status: emailConst.status.SAVING
+			status: emailConst.status.SAVING,
+			rawHeaders: captureRawHeaders(parsedEmail.headers),
 		};
 
 		const attachments = [];
@@ -133,7 +168,7 @@ export async function email(message, env, ctx) {
 			message.setReject('Recipient mail domain is disabled or not configured');
 			return;
 		}
-		let emailRow = await emailService.receive({ env }, params, cidAttachments, r2Domain);
+		let emailRow = await emailService.receive({ env }, params, cidAttachments);
 		await markExternalIngress({env},emailRow.emailId);
 		attachments.forEach(attachment => {
 			attachment.emailId = emailRow.emailId;

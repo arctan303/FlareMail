@@ -2,7 +2,7 @@ import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 
 const workerDir = fileURLToPath(new URL('../apps/worker/', import.meta.url));
 const repositoryDir = fileURLToPath(new URL('../', import.meta.url));
@@ -31,6 +31,24 @@ if (command === 'dev') {
         process.exit(1);
     }
     args.push('--local');
+}
+if (command === 'deploy') {
+    const isCi = Boolean(process.env.CI || process.env.WORKERS_CI);
+    const hasDist = existsSync(join(workerDir, 'dist', 'index.html'));
+    if (!isCi || !hasDist) {
+        const build = spawnSync('pnpm', ['run', 'build'], {
+            cwd: repositoryDir,
+            stdio: 'inherit',
+            shell: process.platform === 'win32',
+        });
+        if (build.error) {
+            console.error(build.error.message);
+            process.exit(1);
+        }
+        if ((build.status ?? 1) !== 0) {
+            process.exit(build.status ?? 1);
+        }
+    }
 }
 const require = createRequire(new URL('../apps/worker/package.json', import.meta.url));
 const wrangler = join(dirname(require.resolve('wrangler/package.json')), 'bin', 'wrangler.js');

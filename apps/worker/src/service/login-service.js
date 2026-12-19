@@ -4,23 +4,12 @@ import { isDel, userConst } from '../const/entity-const';
 import cryptoUtils from '../utils/crypto-utils';
 import sessionService from './session-service';
 import recentAuthService from './recent-auth-service';
-import confirmationPolicyService, { ConfirmationUpgradeRequired } from './confirmation-policy-service';
-import { dbInit } from '../init/init';
 import { t } from '../i18n/i18n';
 
 const loginService = {
 	async createLoginSession(c, userRow) {
 		if (!userRow || userRow.isDel === isDel.DELETE || userRow.status === userConst.status.BAN) {
 			throw new BizError(t('IncorrectPwd') || '账号或密码错误', 401);
-		}
-		let confirmationAvailable = true;
-		try {
-			await confirmationPolicyService.read(c);
-		} catch (error) {
-			if (!(error instanceof ConfirmationUpgradeRequired)) throw error;
-			const status = await dbInit.setupStatus(c);
-			if (status.setupRequired || status.upgradeBlocking !== false || !status.upgradeSupported) throw error;
-			confirmationAvailable = false;
 		}
 		await userService.updateUserInfo(c, userRow.userId);
 		const session = await sessionService.create(
@@ -29,9 +18,7 @@ const loginService = {
 			await cryptoUtils.hashSecret(userRow.password),
 			userRow,
 		);
-		// A compatible pending patch permits login but never grants a confirmation
-		// proof. Protected mutations still require the real persisted policy.
-		if (confirmationAvailable) await recentAuthService.grant(c, session, userRow.userId);
+		await recentAuthService.grant(c, session, userRow.userId);
 	},
 
 	async login(c, params, noVerifyPwd = false) {

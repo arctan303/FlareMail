@@ -22,11 +22,12 @@
 向任意外部收件人发送需要 Workers Paid，并在当前账号为每个发件域名启用 Email Sending。免费发送到账号已验证目标的例外不能代替一般邮箱发信路径。[费用与前提](https://developers.cloudflare.com/email-service/platform/pricing/)
 
 1. 在 Cloudflare Email Service → Email Sending 接入发件域名，完成 DNS 验证。
-2. 在自己的 apps/worker/wrangler.toml 中启用模板注释中的绑定：
+2. 在根目录 `wrangler.jsonc` 中启用 `send_email` 绑定：
 
-~~~toml
-[[send_email]]
-name = "email"
+~~~jsonc
+"send_email": [
+  { "name": "email" }
+]
 ~~~
 
 3. 在仓库根目录重新部署：

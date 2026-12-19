@@ -50,29 +50,8 @@
 
         <el-dropdown-item v-if="['email', 'send', 'star'].includes(type)" @click="emit('star', email)">
           <div class="right-dropdown-item">
-            <Icon icon="solar:star-linear" width="16" height="16" />
-            <span>{{ t('star') }}</span>
-          </div>
-        </el-dropdown-item>
-
-        <el-dropdown-item v-if="type === 'all-email'" @click="emit('search', 'user', email.userEmail)">
-          <div class="right-dropdown-item">
-            <Icon icon="solar:magnifer-linear" width="16" height="16" />
-            <span>{{ t('searchUser') }}</span>
-          </div>
-        </el-dropdown-item>
-
-        <el-dropdown-item v-if="type === 'all-email'" @click="emit('search', 'account', email.toEmail)">
-          <div class="right-dropdown-item">
-            <Icon icon="solar:magnifer-linear" width="16" height="16" />
-            <span>{{ t('searchEmail') }}</span>
-          </div>
-        </el-dropdown-item>
-
-        <el-dropdown-item v-if="type === 'all-email'" @click="emit('search', 'name', email.name)">
-          <div class="right-dropdown-item">
-            <Icon icon="solar:magnifer-linear" width="16" height="16" />
-            <span>{{ t('searchSender') }}</span>
+            <Icon :icon="email.isStar ? 'solar:star-bold' : 'solar:star-linear'" width="16" height="16" />
+            <span>{{ email.isStar ? t('cancelStar') : t('star') }}</span>
           </div>
         </el-dropdown-item>
 

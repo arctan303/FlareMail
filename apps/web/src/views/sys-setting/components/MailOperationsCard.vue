@@ -93,6 +93,7 @@
               {{ t('capabilities.sendTest') }}
             </el-button>
           </div>
+          <p class="field-hint">{{ t('capabilities.sendHint') }}</p>
         </div>
         <div class="form-subsection">
           <h4 class="form-subsection-title">{{ t('capabilities.receiveSection') }}</h4>

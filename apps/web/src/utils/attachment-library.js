@@ -6,7 +6,6 @@ export const MAX_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 export function attachmentReferenceId(attachment) {
   if (!attachment || typeof attachment !== 'object') return null;
   if (typeof attachment.attachmentId === 'string' && attachment.attachmentId) return attachment.attachmentId;
-  if (typeof attachment.savedAttachmentId === 'string' && attachment.savedAttachmentId) return attachment.savedAttachmentId;
   return null;
 }
 

@@ -15,7 +15,6 @@ import {
     invalidateUserScopedStateAcrossTabs,
 } from "@/utils/sensitive-state.js";
 import {runAfterSetupGate} from "@/utils/setup-gate.js";
-import {shouldProbeAuthenticatedSession} from "@/utils/oauth-return.js";
 import {DEFAULT_BRAND, applyBrandToDocument, cacheBrand, getCachedBrand, normalizeBrand} from "@/utils/brand.js";
 import { applyThemeAccent } from "@/utils/theme-accent.js";
 
@@ -33,10 +32,7 @@ export async function init() {
     const accountStore = useAccountStore();
     const currentUrl = new URL(window.location.href);
     const oauthJustLoggedIn = currentUrl.searchParams.get('oauth') === '1';
-    const shouldProbeSession = shouldProbeAuthenticatedSession({
-        hasSessionHint: hasAuthenticatedSession(),
-        oauthJustLoggedIn,
-    });
+    const shouldProbeSession = hasAuthenticatedSession() || oauthJustLoggedIn;
 
     if (!hasAuthenticatedSession() || oauthJustLoggedIn) {
         clearUserScopedStorage();

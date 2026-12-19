@@ -36,7 +36,7 @@ async function login(email, password, runtimeEnv = env) {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' },
 		body: JSON.stringify({ email, password }),
-	}, { ...runtimeEnv, LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) } });
+	}, { ...runtimeEnv, AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) } });
 	const cookie = (response.headers.get('set-cookie') || '').match(/mail_session_dev=([^;,]+)/)?.[1];
 	expect(response.status).toBe(200);
 	return `mail_session_dev=${cookie}`;
@@ -68,9 +68,8 @@ beforeAll(async () => {
 });
 
 describe.sequential('site branding backend', () => {
-	it('registers marker 319 and serves the supported default brand projection', async () => {
-		expect(await dbInit.v3_19Applied(context())).toBe(true);
-		expect((await env.db.prepare('SELECT version FROM schema_migrations WHERE version = 319').first()).version).toBe(319);
+	it('registers baseline marker 1200 and serves the supported default brand projection', async () => {
+		expect((await env.db.prepare('SELECT version FROM schema_migrations WHERE version = 1200').first()).version).toBe(1200);
 
 		const response = await request('/api/setting/websiteConfig');
 		expect(response.status).toBe(200);
@@ -112,8 +111,8 @@ describe.sequential('site branding backend', () => {
 			links: [{ label: 'Stale public', url: 'https://stale.example/public' }],
 		}));
 		await env.db.prepare(`
-			UPDATE setting SET title = ?, site_description = ?, site_links = ?
-		`).bind('Current admin title', 'Current admin description', '[{"label":"Current","url":"https://current.example/"}]').run();
+			UPDATE setting SET title = ?, site_description = ?
+		`).bind('Current admin title', 'Current admin description').run();
 
 		const cookie = await login(env.FLAREMAIL_ADMIN_EMAIL, ADMIN_PASSWORD);
 		const response = await request('/api/setting/query', { headers: { Cookie: cookie } }, {
@@ -129,8 +128,6 @@ describe.sequential('site branding backend', () => {
 			expect(data).not.toHaveProperty(field);
 			expect(publicData).not.toHaveProperty(field);
 		}
-		expect((await env.db.prepare('SELECT site_links FROM setting').first()).site_links)
-			.toBe('[{"label":"Current","url":"https://current.example/"}]');
 	});
 	it('allows only the administrator to save validated brand fields', async () => {
 		const memberCookie = await login('brand-member@example.com', MEMBER_PASSWORD);
@@ -158,21 +155,17 @@ describe.sequential('site branding backend', () => {
 
 	it('rejects invalid URLs, forged upload paths and partial favicon metadata without changing D1', async () => {
 		const cookie = await login(env.FLAREMAIL_ADMIN_EMAIL, ADMIN_PASSWORD);
-		const before = await env.db.prepare('SELECT title, site_logo AS logo, site_favicon AS favicon, site_links AS links FROM setting').first();
+		const before = await env.db.prepare('SELECT title, site_logo AS logo, site_favicon AS favicon FROM setting').first();
 		for (const body of [
 			{ siteLogo: 'javascript:alert(1)' },
 			{ siteLogo: '/api/site-assets/brand/00000000-0000-4000-8000-000000000000/logo.png' },
 			{ siteFavicon: 'https://assets.example.com/icon.png' },
 			{ siteFavicon: 'https://assets.example.com/icon.png', sitePwaIcons: { url: { src: 'https://other.example/icon.png', width: 192, height: 192 } } },
-			{ siteLinks: [{ label: 'Previously valid', url: 'https://example.com/' }] },
-			{ projectLink: true },
-			{ links: [] },
-			{ title: 'Must not save partial brand', siteLinks: [] },
 			{ loginCopy: { unknown: 'field' } },
 		]) {
 			expect((await saveBrand(cookie, body)).status).toBe(400);
 		}
-		expect(await env.db.prepare('SELECT title, site_logo AS logo, site_favicon AS favicon, site_links AS links FROM setting').first()).toEqual(before);
+		expect(await env.db.prepare('SELECT title, site_logo AS logo, site_favicon AS favicon FROM setting').first()).toEqual(before);
 	});
 
 	it('serves a stable dynamic manifest with real URL-icon dimensions and ETag revalidation', async () => {
@@ -208,7 +201,7 @@ describe.sequential('site branding backend', () => {
 		form.set('file', pngFile('logo.png', 200, 100));
 		const upload = await request('/api/setting/brand-assets', {
 			method: 'POST', headers: { Cookie: cookie, Origin: 'http://localhost' }, body: form,
-		}, { ...env, BRAND_ASSET_RATE_LIMITER: { limit: async () => ({ success: true }) } });
+		}, { ...env, AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) } });
 		expect(upload.status).toBe(200);
 		const path = (await upload.json()).data.logoUrl;
 		expect(path).toMatch(/^\/api\/site-assets\/brand\/[0-9a-f-]+\/logo\.png$/);
@@ -228,7 +221,7 @@ describe.sequential('site branding backend', () => {
 		form.set('file', pngFile('logo.png', 200, 100, { signature: false }));
 		const response = await request('/api/setting/brand-assets', {
 			method: 'POST', headers: { Cookie: cookie, Origin: 'http://localhost' }, body: form,
-		}, { ...env, BRAND_ASSET_RATE_LIMITER: { limit: async () => ({ success: true }) } });
+		}, { ...env, AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) } });
 		expect(response.status).toBe(400);
 		expect((await env.db.prepare('SELECT site_logo AS logo FROM setting').first()).logo).toBe(before);
 	});
@@ -251,7 +244,7 @@ describe.sequential('site branding backend', () => {
 				method: 'POST', headers: { Cookie: cookie, Origin: 'http://localhost' }, body: form,
 			}, {
 				...env,
-				BRAND_ASSET_RATE_LIMITER: { limit: async () => ({ success: true }) },
+				AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 			});
 			expect(response.status).toBe(500);
 			const after = (await env.r2.list({ prefix: 'site-assets/brand/' })).objects.map(item => item.key).sort();
@@ -280,7 +273,7 @@ describe.sequential('site branding backend', () => {
 		form.set('icon512', pngFile('favicon-512.png', 512, 512));
 		const response = await request('/api/setting/brand-assets', {
 			method: 'POST', headers: { Cookie: cookie, Origin: 'http://localhost' }, body: form,
-		}, { ...env, BRAND_ASSET_RATE_LIMITER: { limit: async () => ({ success: true }) } });
+		}, { ...env, AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) } });
 		expect(response.status).toBe(200);
 		const favicon = (await response.json()).data.faviconUrl;
 		expect(favicon).toContain('/favicon-192.png');
@@ -320,7 +313,7 @@ describe.sequential('site branding backend', () => {
 		const runtimeEnv = {
 			...env,
 			r2: undefined,
-			BRAND_ASSET_RATE_LIMITER: { limit: async () => ({ success: true }) },
+			AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 		};
 		const form = new FormData();
 		form.set('type', 'logo');

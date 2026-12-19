@@ -6,6 +6,7 @@ import { dbInit } from '../src/init/init';
 import cryptoUtils, { PBKDF2_ITERATIONS } from '../src/utils/crypto-utils';
 import sanitizeEmailHtml from '../src/utils/html-sanitizer';
 import userService from '../src/service/user-service';
+import cliTokenService from '../src/service/cli-token-service';
 import accountService from '../src/service/account-service';
 import emailService from '../src/service/email-service';
 import starService from '../src/service/star-service';
@@ -37,12 +38,11 @@ afterEach(async () => {
 	await env.db.prepare("UPDATE mail_provider_config SET provider = 'resend' WHERE id = 1").run();
 });
 
-async function createLegacyUser(email, password, cliToken = '', isAdmin = false) {
-	const salt = `legacy-salt-${email}`;
-	const hash = await cryptoUtils.genHashPassword(password, salt);
+async function createLegacyUser(email, password, _cliToken = '', isAdmin = false) {
+	const { hash, salt } = await cryptoUtils.hashPassword(password);
 	const inserted = await env.db.prepare(
-		'INSERT INTO user (email, password, salt, cli_token, is_admin) VALUES (?, ?, ?, ?, ?) RETURNING user_id AS userId',
-	).bind(email, hash, salt, cliToken, isAdmin ? 1 : 0).first();
+		'INSERT INTO user (email, password, salt, is_admin) VALUES (?, ?, ?, ?) RETURNING user_id AS userId',
+	).bind(email, hash, salt, isAdmin ? 1 : 0).first();
 	await env.db.prepare('INSERT INTO account (email, user_id) VALUES (?, ?)').bind(email, inserted.userId).run();
 	return inserted.userId;
 }
@@ -58,7 +58,7 @@ async function api(path, options = {}, runtimeEnv = env) {
 async function login(email, password) {
 	const loginEnv = {
 		...env,
-		LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) },
+		AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 	};
 	const response = await api('/api/login', {
 		method: 'POST',
@@ -152,7 +152,7 @@ describe('security regression coverage', () => {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:8787' },
 			body: JSON.stringify({ email: 'nobody@example.com', password: 'x'.repeat(17 * 1024) }),
-		}, { ...env, LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) } });
+		}, { ...env, AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) } });
 		expect(oversizedLogin.status).toBe(413);
 		expect((await oversizedLogin.json()).message).toMatch(/too large/i);
 
@@ -160,7 +160,7 @@ describe('security regression coverage', () => {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ secret: 'x'.repeat(70 * 1024) }),
-		}, { ...env, EMAIL_RATE_LIMITER: { limit: async () => ({ success: true }) } });
+		}, { ...env, API_RATE_LIMITER: { limit: async () => ({ success: true }) } });
 		expect(oversizedDelivery.status).toBe(413);
 		expect((await oversizedDelivery.json()).message).toMatch(/too large/i);
 	});
@@ -234,7 +234,7 @@ describe('security regression coverage', () => {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ email: 'nobody@example.com', password: 'irrelevant' }),
-		}, { ...env, LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) } });
+		}, { ...env, AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) } });
 		expect(serverCall.status).toBe(401);
 	});
 
@@ -315,8 +315,7 @@ describe('security regression coverage', () => {
 		expect(webResult.code).toBe(401);
 		expect(await userService.verifyCliToken({ env }, 'cl_plaintext_legacy')).toBeNull();
 
-		const row = await env.db.prepare('SELECT cli_token AS cliToken FROM user WHERE user_id = ?').bind(userId).first();
-		expect(row.cliToken).toBe('');
+		expect(await env.db.prepare('SELECT COUNT(*) AS total FROM cli_token WHERE user_id = ?').bind(userId).first()).toEqual({ total: 0 });
 	});
 
 	it('serves attachments only to their owning user', async () => {
@@ -382,7 +381,7 @@ describe('security regression coverage', () => {
 			email: 'owner-alias@example.com',
 		});
 		expect(alias.userId).toBe(attachmentOwnerId);
-		const token = await userService.genCliToken({ env }, attachmentOwnerId);
+		const token = (await cliTokenService.create({ env, get() {}, set() {} }, attachmentOwnerId, { name: 'worker-test', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
 		const row = await env.db.prepare('SELECT token_hash AS tokenHash FROM cli_token WHERE user_id = ?')
 			.bind(attachmentOwnerId).first();
 		expect(row.tokenHash).toMatch(/^sha256\$/);
@@ -406,33 +405,6 @@ describe('security regression coverage', () => {
 		expect(response.code).toBe(401);
 	});
 
-	it('removes obsolete webhook columns and clears legacy CLI tokens during upgrade', async () => {
-		await env.db.prepare("ALTER TABLE user ADD COLUMN webhook_url TEXT NOT NULL DEFAULT ''").run();
-		await env.db.prepare('ALTER TABLE user ADD COLUMN webhook_status INTEGER NOT NULL DEFAULT 0').run();
-		await env.db.prepare("UPDATE user SET cli_token = 'legacy-token' WHERE email = ?")
-			.bind('session-user@example.com').run();
-		const preservedHash = 'sha256$' + 'c'.repeat(64);
-		await env.db.prepare('UPDATE user SET cli_token = ? WHERE user_id = ?')
-			.bind(preservedHash, attachmentOwnerId).run();
-		const beforeUsers = await env.db.prepare('SELECT COUNT(*) AS total FROM user').first();
-		const beforeAttachments = await env.db.prepare('SELECT COUNT(*) AS total FROM attachments').first();
-
-		await dbInit.v3_6DB(createTestContext());
-		await dbInit.v3_6DB(createTestContext());
-
-		const columns = await env.db.prepare('PRAGMA table_info(user)').all();
-		expect(columns.results.map(column => column.name)).not.toContain('webhook_url');
-		expect(columns.results.map(column => column.name)).not.toContain('webhook_status');
-		const legacy = await env.db.prepare('SELECT cli_token AS cliToken FROM user WHERE email = ?')
-			.bind('session-user@example.com').first();
-		expect(legacy.cliToken).toBe('');
-		const hashed = await env.db.prepare('SELECT cli_token AS cliToken FROM user WHERE user_id = ?')
-			.bind(attachmentOwnerId).first();
-		expect(hashed.cliToken).toBe(preservedHash);
-		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM user').first()).total).toBe(beforeUsers.total);
-		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM attachments').first()).total).toBe(beforeAttachments.total);
-		expect(attachmentOwnerCookie).toBeTruthy();
-	});
 });
 
 describe('outgoing mail and forwarding boundaries', () => {
@@ -721,18 +693,6 @@ describe('outgoing mail and forwarding boundaries', () => {
 		expect(provider.send).not.toHaveBeenCalled();
 	});
 
-	it('preserves unread state on repeated schema upgrades', async () => {
-		const row = await env.db.prepare('SELECT email_id AS emailId FROM email ORDER BY email_id LIMIT 1').first();
-		await env.db.prepare('UPDATE email SET unread = 0 WHERE email_id = ?').bind(row.emailId).run();
-		await dbInit.migrate(createTestContext());
-		await dbInit.migrate(createTestContext());
-		const preserved = await env.db.prepare('SELECT unread FROM email WHERE email_id = ?').bind(row.emailId).first();
-		expect(preserved.unread).toBe(0);
-		const migration = await env.db.prepare('SELECT COUNT(*) AS total FROM schema_migrations WHERE version = 308').first();
-		expect(migration.total).toBe(1);
-		const cleanupMigration = await env.db.prepare('SELECT COUNT(*) AS total FROM schema_migrations WHERE version = 309').first();
-		expect(cleanupMigration.total).toBe(1);
-	});
 
 	it('receives raw MIME bytes without corrupting binary attachments and forwards only after storage', async () => {
 		const recipient = 'mime-recipient@example.com';
@@ -912,7 +872,7 @@ describe('outgoing mail and forwarding boundaries', () => {
 	it('rate limits authenticated CLI attachment downloads before reading storage', async () => {
 		const emailAddress = 'cli-attachment-limit@example.com';
 		const userId = await createLegacyUser(emailAddress, 'cli-attachment-password');
-		const token = await userService.genCliToken({ env }, userId);
+		const token = (await cliTokenService.create({ env, get() {}, set() {} }, userId, { name: 'worker-test', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
 		const accountId = await accountIdFor(emailAddress);
 		const key = 'attachments/cli-rate-limit.txt';
 		await env.r2.put(key, 'private');
@@ -923,7 +883,7 @@ describe('outgoing mail and forwarding boundaries', () => {
 			headers: { Authorization: `Bearer ${token}` },
 		}, {
 			...env,
-			EMAIL_RATE_LIMITER: { limit: vi.fn(async () => ({ success: false })) },
+			API_RATE_LIMITER: { limit: vi.fn(async () => ({ success: false })) },
 		});
 		expect(response.status).toBe(429);
 		const missingRequestId = await api('/api/cli/emails/send', {
@@ -952,7 +912,7 @@ describe('outgoing mail and forwarding boundaries', () => {
 			INSERT INTO attachments(user_id, email_id, account_id, key, filename, mime_type, size, status, type)
 			VALUES (?, ?, ?, 'attachments/cli-contract.txt', 'contract.txt', 'text/plain', 4, 0, 0)
 		`).bind(userId, original.emailId, alias.accountId).run();
-		const token = await userService.genCliToken({ env }, userId);
+		const token = (await cliTokenService.create({ env, get() {}, set() {} }, userId, { name: 'worker-test', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
 		const headers = { Authorization: `Bearer ${token}` };
 
 		const listResponse = await api('/api/cli/emails?page=1&size=20&type=0&q=CLI%20contract', { headers });
@@ -1017,8 +977,8 @@ describe('outgoing mail and forwarding boundaries', () => {
 		const recipient = 'cli-binary-recipient@example.com';
 		const senderId = await createLegacyUser(sender, 'cli-binary-sender-password');
 		const recipientId = await createLegacyUser(recipient, 'cli-binary-recipient-password');
-		const senderToken = await userService.genCliToken({ env }, senderId);
-		const recipientToken = await userService.genCliToken({ env }, recipientId);
+		const senderToken = (await cliTokenService.create({ env, get() {}, set() {} }, senderId, { name: 'worker-test', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
+		const recipientToken = (await cliTokenService.create({ env, get() {}, set() {} }, recipientId, { name: 'worker-test', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
 		const cli = (path, token, body) => api(`/api/cli${path}`, {
 			method: body ? 'POST' : 'GET',
 			headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -1083,7 +1043,7 @@ describe('outgoing mail and forwarding boundaries', () => {
 		await env.r2.put(key, 'legacy contents');
 		await env.db.prepare(`INSERT INTO attachments(user_id, email_id, account_id, key, filename, mime_type, size)
 			VALUES (?, ?, ?, ?, 'legacy.txt#draft?100%', 'text/plain', 15)`).bind(userId, emailId, accountId, key).run();
-		const token = await userService.genCliToken({ env }, userId);
+		const token = (await cliTokenService.create({ env, get() {}, set() {} }, userId, { name: 'worker-test', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
 		const headers = { Authorization: `Bearer ${token}` };
 		const detail = await api(`/api/cli/emails/${emailId}`, { headers });
 		expect(detail.status).toBe(200);
@@ -1114,7 +1074,7 @@ describe('outgoing mail and forwarding boundaries', () => {
 		expect(get.status).toBe(200);
 		expect((await get.json()).data.accountId).toBe(preferred.accountId);
 
-		const token = await userService.genCliToken({ env }, userId);
+		const token = (await cliTokenService.create({ env, get() {}, set() {} }, userId, { name: 'worker-test', scopes: ['mail:read', 'mail:send', 'mail:modify'] })).token;
 		const cli = (path, payload) => api(`/api/cli/emails/${path}`, {
 			method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
 			body: JSON.stringify(payload),
@@ -1392,99 +1352,11 @@ describe('outgoing mail and forwarding boundaries', () => {
 		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM email WHERE user_id = ?').bind(recipientId).first()).total).toBe(0);
 	});
 
-	it('preserves existing production settings when introducing the migration marker', async () => {
-		await env.db.prepare(`UPDATE setting SET auto_refresh = 1, notice_content = ''`).run();
-		await env.db.prepare('DELETE FROM schema_migrations WHERE version IN (308, 309, 310)').run();
-		const before = await env.db.prepare('SELECT auto_refresh AS autoRefresh, notice_content AS noticeContent FROM setting').first();
-		const beforeCounts = await Promise.all(['user', 'account', 'email', 'attachments'].map(async table =>
-			(await env.db.prepare(`SELECT COUNT(*) AS total FROM ${table}`).first()).total
-		));
-		await dbInit.migrate(createTestContext());
-		const after = await env.db.prepare('SELECT auto_refresh AS autoRefresh, notice_content AS noticeContent FROM setting').first();
-		expect(after).toEqual(before);
-		const afterCounts = await Promise.all(['user', 'account', 'email', 'attachments'].map(async table =>
-			(await env.db.prepare(`SELECT COUNT(*) AS total FROM ${table}`).first()).total
-		));
-		expect(afterCounts).toEqual(beforeCounts);
-		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM schema_migrations WHERE version = 308').first()).total).toBe(1);
-		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM schema_migrations WHERE version = 309').first()).total).toBe(1);
-		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM schema_migrations WHERE version = 310').first()).total).toBe(1);
-	});
 
-	it('upgrades a version 308 database with the attachment cleanup queue without changing business data', async () => {
-		const beforeCounts = await Promise.all(['user', 'account', 'email', 'attachments'].map(async table =>
-			(await env.db.prepare(`SELECT COUNT(*) AS total FROM ${table}`).first()).total
-		));
-		await env.db.prepare('DROP TABLE object_delete_queue').run();
-		await env.db.prepare('DELETE FROM schema_migrations WHERE version IN (309, 310)').run();
 
-		await dbInit.migrate(createTestContext());
-		const columns = await env.db.prepare(`PRAGMA table_info(object_delete_queue)`).all();
-		expect(columns.results.map(column => column.name)).toEqual(expect.arrayContaining(['key', 'create_time', 'claim_time']));
-		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM schema_migrations WHERE version = 309').first()).total).toBe(1);
-		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM schema_migrations WHERE version = 310').first()).total).toBe(1);
-		const afterCounts = await Promise.all(['user', 'account', 'email', 'attachments'].map(async table =>
-			(await env.db.prepare(`SELECT COUNT(*) AS total FROM ${table}`).first()).total
-		));
-		expect(afterCounts).toEqual(beforeCounts);
-	});
 
-	it('self-heals a dropped structure whose migration marker is still present', async () => {
-		// Unlike the upgrade tests above (which delete markers), this keeps every
-		// marker and drops only a structure. migrate() must notice via its
-		// structural check and rebuild the table without touching business data.
-		const mailbox = 'structure-heal@example.com';
-		const userId = await createLegacyUser(mailbox, 'structure-heal-password');
-		const accountId = await accountIdFor(mailbox);
-		await env.db.prepare(
-			"INSERT INTO email(user_id, account_id, type, status, subject) VALUES (?, ?, 0, 0, 'structure-heal keeps me')"
-		).bind(userId, accountId).run();
-		const beforeTotal = (await env.db.prepare('SELECT COUNT(*) AS total FROM email WHERE user_id = ?').bind(userId).first()).total;
-
-		await env.db.prepare('DROP TABLE object_delete_queue').run();
-		await dbInit.migrate(createTestContext());
-
-		const table = await env.db.prepare(
-			`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'object_delete_queue'`
-		).first();
-		expect(table?.name).toBe('object_delete_queue');
-		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM schema_migrations WHERE version = 309').first()).total).toBe(1);
-		const afterTotal = (await env.db.prepare('SELECT COUNT(*) AS total FROM email WHERE user_id = ?').bind(userId).first()).total;
-		expect(afterTotal).toBe(beforeTotal);
-	});
-
-	it('upgrades a real version 309 schema with mailbox limits and a default unified inbox without losing data', async () => {
-		const mailbox = 'migration-310@example.com';
-		const userId = await createLegacyUser(mailbox, 'migration-310-password');
-		const primary = await accountService.selectByEmail({ env }, mailbox);
-		await env.db.prepare('UPDATE account SET all_receive = 0 WHERE user_id = ?').bind(userId).run();
-		await env.db.prepare("INSERT INTO email(user_id, account_id, type, status, subject) VALUES (?, ?, 0, 0, 'migration 310 keeps me')")
-			.bind(userId, primary.accountId).run();
-
-		await env.db.prepare('DELETE FROM schema_migrations WHERE version = 310').run();
-		await env.db.prepare('ALTER TABLE user DROP COLUMN account_limit').run();
-		const oldColumns = await env.db.prepare(`PRAGMA table_info(user)`).all();
-		expect(oldColumns.results.map(column => column.name)).not.toContain('account_limit');
-		const beforeCounts = await Promise.all(['user', 'account', 'email', 'attachments', 'setting'].map(async table =>
-			(await env.db.prepare(`SELECT COUNT(*) AS total FROM ${table}`).first()).total
-		));
-
-		await dbInit.migrate(createTestContext());
-
-		const columns = await env.db.prepare(`PRAGMA table_info(user)`).all();
-		expect(columns.results.map(column => column.name)).toContain('account_limit');
-		expect((await env.db.prepare('SELECT account_limit AS accountLimit FROM user WHERE user_id = ?').bind(userId).first()).accountLimit).toBe(10);
-		expect((await env.db.prepare('SELECT all_receive AS allReceive FROM account WHERE account_id = ?').bind(primary.accountId).first()).allReceive).toBe(1);
-		expect((await env.db.prepare("SELECT COUNT(*) AS total FROM email WHERE user_id = ? AND subject = 'migration 310 keeps me'").bind(userId).first()).total).toBe(1);
-		expect((await env.db.prepare('SELECT COUNT(*) AS total FROM schema_migrations WHERE version = 310').first()).total).toBe(1);
-		const afterCounts = await Promise.all(['user', 'account', 'email', 'attachments', 'setting'].map(async table =>
-			(await env.db.prepare(`SELECT COUNT(*) AS total FROM ${table}`).first()).total
-		));
-		expect(afterCounts).toEqual(beforeCounts);
-	});
 
 	it('omits credential fields from admin user lists and ignores setting mass assignment', async () => {
-		await env.db.prepare("UPDATE user SET cli_token = 'sha256$not-a-real-token' WHERE is_admin = 1").run();
 		const cookie = await login(env.FLAREMAIL_ADMIN_EMAIL, env.FLAREMAIL_ADMIN_PASSWORD);
 		const usersResponse = await api('/api/user/list?num=1&size=50&status=-1&isDel=0', {
 			headers: { Cookie: cookie },
@@ -1511,12 +1383,9 @@ describe('outgoing mail and forwarding boundaries', () => {
 			body: JSON.stringify({ receive: 0, register: 0, r2Domain: 'https://public.example' }),
 		});
 		expect(settingsResponse.status).toBe(200);
-		const settings = await env.db.prepare('SELECT receive, register, r2_domain AS r2Domain FROM setting').first();
+		const settings = await env.db.prepare('SELECT receive, register FROM setting').first();
 		expect(settings.receive).toBe(0);
 		expect(settings.register).toBe(1);
-		// r2Domain became an admin-configurable setting (c044fde), so the
-		// request value is applied; register remains mass-assignment-guarded.
-		expect(settings.r2Domain).toBe('https://public.example');
 	});
 
 	it('deletes user metadata atomically and garbage-collects only unreferenced attachment objects', async () => {

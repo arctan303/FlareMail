@@ -43,7 +43,7 @@ async function login(email, password, runtimeEnv = env) {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' },
 		body: JSON.stringify({ email, password }),
-	}, { ...runtimeEnv, LOGIN_RATE_LIMITER: { limit: async () => ({ success: true }) } });
+	}, { ...runtimeEnv, AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) } });
 	const cookie = (response.headers.get('set-cookie') || '').match(/mail_session_dev=([^;,]+)/)?.[1];
 	return { response, cookie: cookie ? `mail_session_dev=${cookie}` : '' };
 }
@@ -55,16 +55,14 @@ async function sessionHash(cookie) {
 beforeAll(async () => {
 	await dbInit.migrate(context());
 	await markInstalled(env);
-	await env.db.prepare('UPDATE admin_confirmation SET enabled = 1, window_minutes = 1440 WHERE id = 1').run();
 	await createUser(env.FLAREMAIL_ADMIN_EMAIL, ADMIN_PASSWORD, true);
 	await createUser('member@example.com', MEMBER_PASSWORD);
 });
 
 describe.sequential('persisted administrator identity', () => {
-	it('enforces one administrator and records the migration structure', async () => {
-		expect(await dbInit.v3_17Applied(context())).toBe(true);
-		const marker = await env.db.prepare('SELECT version FROM schema_migrations WHERE version = 318').first();
-		expect(marker?.version).toBe(318);
+	it('enforces one administrator and records the baseline marker', async () => {
+		const marker = await env.db.prepare('SELECT version FROM schema_migrations WHERE version = 1200').first();
+		expect(marker?.version).toBe(1200);
 		await expect(env.db.prepare("UPDATE user SET is_admin = 1 WHERE email = 'member@example.com'").run())
 			.rejects.toThrow();
 	});
@@ -91,7 +89,7 @@ describe.sequential('persisted administrator identity', () => {
 
 		const status = await request('/api/setup/status', {}, {
 			...driftEnv,
-			SETUP_STATUS_RATE_LIMITER: { limit: async () => ({ success: true }) },
+			AUTH_RATE_LIMITER: { limit: async () => ({ success: true }) },
 		});
 		const statusJson = await status.json();
 		expect(statusJson.data.setupRequired).toBe(false);
@@ -117,7 +115,7 @@ describe.sequential('persisted administrator identity', () => {
 		};
 		const permissive = {
 			...env,
-			EMAIL_RATE_LIMITER: { limit: async () => ({ success: true }) },
+			API_RATE_LIMITER: { limit: async () => ({ success: true }) },
 			SEND_RATE_LIMITER: { limit: async () => ({ success: true }) },
 		};
 
@@ -178,14 +176,14 @@ describe.sequential('persisted administrator identity', () => {
 	it('rejects invalid primary targets without changing administrator data', async () => {
 		const admin = await env.db.prepare('SELECT user_id AS userId, email FROM user WHERE is_admin = 1').first();
 		const { cookie } = await login(admin.email, ADMIN_PASSWORD);
-		const before = await env.db.prepare('SELECT email, cli_token AS cliToken FROM user WHERE user_id = ?').bind(admin.userId).first();
+		const before = await env.db.prepare('SELECT email FROM user WHERE user_id = ?').bind(admin.userId).first();
 		const response = await request('/api/admin/migrate-primary-email', {
 			method: 'POST',
 			headers: { Cookie: cookie, Origin: 'http://localhost', 'Content-Type': 'application/json' },
 			body: JSON.stringify({ targetEmail: 'member@example.com' }),
 		});
 		expect(response.status).toBe(409);
-		expect(await env.db.prepare('SELECT email, cli_token AS cliToken FROM user WHERE user_id = ?').bind(admin.userId).first()).toEqual(before);
+		expect(await env.db.prepare('SELECT email FROM user WHERE user_id = ?').bind(admin.userId).first()).toEqual(before);
 	});
 
 	it('requires a persisted administrator, recent authentication, and a trusted Origin', async () => {
@@ -223,7 +221,7 @@ describe.sequential('persisted administrator identity', () => {
 			VALUES (?, ?, ?, ?, ?, ?)`)
 			.bind('ct_phase29', admin.userId, 'Phase 29', `sha256$${await cryptoUtils.hashSecret(cliToken)}`,
 				JSON.stringify(['mail:read', 'mail:send', 'mail:modify', 'webhook:manage']), Date.now()).run();
-		const cliEnv = { ...env, EMAIL_RATE_LIMITER: { limit: async () => ({ success: true }) } };
+		const cliEnv = { ...env, API_RATE_LIMITER: { limit: async () => ({ success: true }) } };
 		expect((await request('/api/cli/accounts', { headers: { Authorization: `Bearer ${cliToken}` } }, cliEnv)).status).toBe(200);
 
 		const first = await login(admin.email, ADMIN_PASSWORD);
@@ -251,8 +249,8 @@ describe.sequential('persisted administrator identity', () => {
 			body: JSON.stringify({ targetEmail: retryEmail }),
 		}, { ...env, kv: failingKv });
 		expect(failedMigration.status).toBe(500);
-		expect(await env.db.prepare('SELECT email, cli_token AS cliToken FROM user WHERE user_id = ?').bind(admin.userId).first())
-			.toEqual({ email: retryEmail, cliToken: '' });
+		expect(await env.db.prepare('SELECT email FROM user WHERE user_id = ?').bind(admin.userId).first())
+			.toEqual({ email: retryEmail });
 		expect((await login(admin.email, ADMIN_PASSWORD)).response.status).toBe(401);
 		expect((await request('/api/cli/accounts', { headers: { Authorization: `Bearer ${cliToken}` } }, cliEnv)).status).toBe(401);
 		expect(await env.db.prepare('SELECT COUNT(*) AS total FROM cli_token WHERE user_id = ?').bind(admin.userId).first())
@@ -278,8 +276,7 @@ describe.sequential('persisted administrator identity', () => {
 			SELECT user_id AS userId, email, password, salt FROM user WHERE is_admin = 1
 		`).first();
 		await env.db.prepare(`
-			UPDATE user SET google_sub = 'phase29-google-sub', google_email = 'phase29@gmail.com',
-				cli_token = 'sha256$old-cli-token'
+			UPDATE user SET google_sub = 'phase29-google-sub', google_email = 'phase29@gmail.com'
 			WHERE user_id = ?
 		`).bind(admin.userId).run();
 		await env.db.prepare(`
@@ -300,7 +297,7 @@ describe.sequential('persisted administrator identity', () => {
 
 		const migrated = await env.db.prepare(`
 			SELECT user_id AS userId, email, password, salt, is_admin AS isAdmin,
-				google_sub AS googleSub, google_email AS googleEmail, cli_token AS cliToken
+				google_sub AS googleSub, google_email AS googleEmail
 			FROM user WHERE user_id = ?
 		`).bind(admin.userId).first();
 		expect(migrated).toMatchObject({
@@ -311,7 +308,6 @@ describe.sequential('persisted administrator identity', () => {
 			isAdmin: 1,
 			googleSub: 'phase29-google-sub',
 			googleEmail: 'phase29@gmail.com',
-			cliToken: '',
 		});
 		const accounts = await env.db.prepare(`
 			SELECT email, all_receive AS allReceive, is_default_send AS isDefaultSend
@@ -366,20 +362,4 @@ describe.sequential('persisted administrator identity', () => {
 		expect(replay.status).toBe(200);
 		expect((await replay.json()).data.migrated).toBe(false);
 	});
-
-  it('uses the shared disabled policy for primary-email migration and still requires an owned mailbox', async () => {
-    await env.db.prepare('UPDATE admin_confirmation SET enabled = 0 WHERE id = 1').run();
-    const admin = await env.db.prepare('SELECT user_id AS userId,email FROM user WHERE is_admin = 1').first();
-    const { cookie } = await login(admin.email, ADMIN_PASSWORD);
-    await env.kv.delete(KvConst.RECENT_AUTH + await sessionHash(cookie));
-    const headers = { Cookie: cookie, Origin: 'http://localhost', 'Content-Type': 'application/json' };
-    const refused = await request('/api/admin/migrate-primary-email', { method: 'POST', headers, body: JSON.stringify({ targetEmail: 'member@example.com' }) });
-    expect(refused.status).toBe(409);
-    const target = 'admin-unified-off@example.com';
-    await env.db.prepare('INSERT INTO account(email,user_id) VALUES (?,?)').bind(target, admin.userId).run();
-    const moved = await request('/api/admin/migrate-primary-email', { method: 'POST', headers, body: JSON.stringify({ targetEmail: target }) });
-    expect(moved.status).toBe(200);
-    expect((await env.db.prepare('SELECT email,is_admin FROM user WHERE user_id = ?').bind(admin.userId).first())).toEqual({ email: target, is_admin: 1 });
-    expect((await request('/api/my/loginUserInfo', { headers: { Cookie: cookie } })).status).toBe(401);
-  });
 });

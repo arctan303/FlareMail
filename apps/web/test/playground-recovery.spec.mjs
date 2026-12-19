@@ -48,7 +48,7 @@ test('preview reuses one saved file across sends and preserves sent attachments 
   const payload = { accountId: 2, receiveEmail: ['person@example.net'], subject: 'Application', content: '<p>See attached.</p>' };
   const sent = [];
   for (const requestId of ['demo-reuse-first', 'demo-reuse-second']) {
-    const [message] = await api.handle('POST', '/email/send', { ...payload, requestId, attachments: [{ savedAttachmentId: file.id }] });
+    const [message] = await api.handle('POST', '/email/send', { ...payload, requestId, attachments: [{ attachmentId: file.id }] });
     sent.push(message);
   }
   await api.handle('DELETE', `${path}/${file.id}`);
@@ -58,7 +58,7 @@ test('preview reuses one saved file across sends and preserves sent attachments 
     assert.equal(attachment.filename, file.filename);
     assert.equal(await (await fetch(api.attachmentUrl(attachment.key))).text(), 'cv');
   }
-  await assert.rejects(api.handle('POST', '/email/send', { ...payload, attachments: [{ savedAttachmentId: file.id }] }), error => error.code === 404);
+  await assert.rejects(api.handle('POST', '/email/send', { ...payload, attachments: [{ attachmentId: file.id }] }), error => error.code === 404);
   api.dispose();
 });
 
