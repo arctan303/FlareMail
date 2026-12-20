@@ -346,7 +346,12 @@ func (s *session) Status(mailbox string, options *imap.StatusOptions) (*imap.Sta
 		return nil, err
 	}
 	numMsgs := uint32(len(msgs))
+	var numRecent uint32
 	var numUnseen uint32
+	var numDeleted uint32
+	var totalSize int64
+	var deletedStorage int64
+	appendLimit := uint32(25 * 1024 * 1024)
 	var uidNext imap.UID = 1
 	for _, m := range msgs {
 		if m.Unread {
@@ -361,8 +366,23 @@ func (s *session) Status(mailbox string, options *imap.StatusOptions) (*imap.Sta
 	if options == nil || options.NumMessages {
 		data.NumMessages = &numMsgs
 	}
+	if options != nil && options.NumRecent {
+		data.NumRecent = &numRecent
+	}
 	if options == nil || options.NumUnseen {
 		data.NumUnseen = &numUnseen
+	}
+	if options != nil && options.NumDeleted {
+		data.NumDeleted = &numDeleted
+	}
+	if options != nil && options.Size {
+		data.Size = &totalSize
+	}
+	if options != nil && options.AppendLimit {
+		data.AppendLimit = &appendLimit
+	}
+	if options != nil && options.DeletedStorage {
+		data.DeletedStorage = &deletedStorage
 	}
 	if options == nil || options.UIDNext {
 		data.UIDNext = uidNext
