@@ -5,6 +5,7 @@ import emailService from './service/email-service';
 import attService from './service/att-service';
 import unmatchedService from './service/unmatched-service';
 import mailRecoveryService from './service/mail-recovery-service';
+import bridgeService from './service/bridge-service';
 
 export default {
 	 async fetch(req, env, ctx) {
@@ -32,5 +33,6 @@ export default {
 		await emailService.completeReceiveAll({ env })
 		await attService.cleanupDeleteQueue({ env })
 		await unmatchedService.cleanExpired({ env })
+		await bridgeService.pruneSyncEvents({ env })
 	},
 };

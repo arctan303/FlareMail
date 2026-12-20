@@ -10,6 +10,7 @@ import { t } from '../i18n/i18n';
 import { assertObjectDeleteQueue } from '../utils/delete-queue-utils';
 import managedDomainService from './managed-domain-service';
 import { isAdmin } from '../security/admin-identity';
+import bridgeService from './bridge-service';
 
 const accountService = {
 	selectByEmail(c, email) {
@@ -277,11 +278,27 @@ const accountService = {
 			throw new BizError('Primary account cannot be deleted');
 		}
 		await assertObjectDeleteQueue(c);
-		await c.env.db.batch([
+		const [emailCols, existingEmails] = await Promise.all([
+			c.env.db.prepare(`PRAGMA table_info('email')`).all(),
+			c.env.db.prepare(`SELECT email_id AS emailId FROM email WHERE account_id = ?`).bind(accountId).all(),
+		]);
+		const hasRawKey = (emailCols.results || []).some(col => col.name === 'raw_key');
+		const deletedIds = (existingEmails.results || []).map(row => row.emailId);
+		const statements = [
 			c.env.db.prepare(`
 				INSERT OR REPLACE INTO object_delete_queue(key)
 				SELECT DISTINCT key FROM attachments WHERE account_id = ?
 			`).bind(accountId),
+		];
+		if (hasRawKey) {
+			statements.push(
+				c.env.db.prepare(`
+					INSERT OR IGNORE INTO object_delete_queue(key)
+					SELECT DISTINCT raw_key FROM email WHERE account_id = ? AND raw_key <> ''
+				`).bind(accountId)
+			);
+		}
+		statements.push(
 			c.env.db.prepare(`DELETE FROM attachments WHERE account_id = ?`).bind(accountId),
 			c.env.db.prepare(`
 				DELETE FROM star
@@ -289,7 +306,11 @@ const accountService = {
 			`).bind(accountId),
 			c.env.db.prepare(`DELETE FROM email WHERE account_id = ?`).bind(accountId),
 			c.env.db.prepare(`DELETE FROM account WHERE account_id = ?`).bind(accountId),
-		]);
+		);
+		await c.env.db.batch(statements);
+		if (deletedIds.length > 0) {
+			await bridgeService.recordChange(c, accountRow.userId, deletedIds, 'delete', 'purge');
+		}
 	},
 
 	async setAllReceive(c, params, userId) {

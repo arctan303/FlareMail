@@ -64,12 +64,24 @@ type EmailState struct {
 	Starred    bool   `json:"starred"`
 	DeletedAt  string `json:"deletedAt"`
 	CreateTime string `json:"createTime"`
+	HasRaw     bool   `json:"hasRaw"`
+	RawSize    int64  `json:"rawSize"`
 }
 
 type SyncResponse struct {
+	Mode        string       `json:"mode"`
 	States      []EmailState `json:"states"`
+	DeletedIDs  []int64      `json:"deletedIds"`
 	HasMore     bool         `json:"hasMore"`
 	NextAfterID int64        `json:"nextAfterId"`
+	SyncSeq     int64        `json:"syncSeq"`
+}
+
+type SyncResult struct {
+	Mode       string // "full" or "delta"
+	States     []EmailState
+	DeletedIDs []int64
+	SyncSeq    int64
 }
 
 type AttachmentMeta struct {
@@ -109,6 +121,8 @@ type MessageDetail struct {
 	IsDel       bool             `json:"isDel"`
 	DeletedAt   string           `json:"deletedAt"`
 	CreateTime  string           `json:"createTime"`
+	HasRaw      bool             `json:"hasRaw"`
+	RawSize     int64            `json:"rawSize"`
 	Attachments []AttachmentMeta `json:"attachments"`
 }
 
@@ -117,9 +131,11 @@ type BatchMessagesResponse struct {
 }
 
 type SendAttachment struct {
-	Filename string `json:"filename"`
-	Content  string `json:"content"` // base64
-	Type     string `json:"type"`
+	Filename    string `json:"filename"`
+	Content     string `json:"content"` // base64
+	Type        string `json:"type"`
+	ContentID   string `json:"contentId,omitempty"`
+	Disposition string `json:"disposition,omitempty"`
 }
 
 type SendRequest struct {
@@ -259,9 +275,57 @@ func (c *Client) Overview(ctx context.Context, token string) (*Overview, error) 
 	return &out, nil
 }
 
-func (c *Client) SyncAllStates(ctx context.Context, token string, accountID *int64) ([]EmailState, error) {
+func (c *Client) SyncStates(ctx context.Context, token string, accountID *int64, sinceSeq int64) (*SyncResult, error) {
+	if sinceSeq > 0 {
+		var allStates []EmailState
+		deletedSet := map[int64]struct{}{}
+		curSeq := sinceSeq
+		for {
+			q := url.Values{}
+			q.Set("sinceSeq", strconv.FormatInt(curSeq, 10))
+			q.Set("limit", "500")
+			if accountID != nil && *accountID > 0 {
+				q.Set("accountId", strconv.FormatInt(*accountID, 10))
+			}
+			var page SyncResponse
+			if err := c.doJSON(ctx, http.MethodGet, "/api/bridge/sync?"+q.Encode(), token, nil, &page); err != nil {
+				return nil, err
+			}
+			if page.Mode != "delta" {
+				// Server fell back to full mode (e.g., pre-1202 DB); run full sync from 0.
+				return c.syncFull(ctx, token, accountID)
+			}
+			allStates = append(allStates, page.States...)
+			for _, id := range page.DeletedIDs {
+				deletedSet[id] = struct{}{}
+			}
+			if page.SyncSeq <= curSeq {
+				break
+			}
+			curSeq = page.SyncSeq
+			if !page.HasMore {
+				break
+			}
+		}
+		deletedIDs := make([]int64, 0, len(deletedSet))
+		for id := range deletedSet {
+			deletedIDs = append(deletedIDs, id)
+		}
+		return &SyncResult{
+			Mode:       "delta",
+			States:     allStates,
+			DeletedIDs: deletedIDs,
+			SyncSeq:    curSeq,
+		}, nil
+	}
+	return c.syncFull(ctx, token, accountID)
+}
+
+func (c *Client) syncFull(ctx context.Context, token string, accountID *int64) (*SyncResult, error) {
 	var all []EmailState
 	var afterID int64
+	var firstSyncSeq int64
+	firstPage := true
 	for {
 		q := url.Values{}
 		q.Set("afterId", strconv.FormatInt(afterID, 10))
@@ -273,13 +337,57 @@ func (c *Client) SyncAllStates(ctx context.Context, token string, accountID *int
 		if err := c.doJSON(ctx, http.MethodGet, "/api/bridge/sync?"+q.Encode(), token, nil, &page); err != nil {
 			return nil, err
 		}
+		if firstPage {
+			firstSyncSeq = page.SyncSeq
+			firstPage = false
+		}
 		all = append(all, page.States...)
 		if !page.HasMore || len(page.States) == 0 {
 			break
 		}
 		afterID = page.NextAfterID
 	}
-	return all, nil
+	return &SyncResult{
+		Mode:    "full",
+		States:  all,
+		SyncSeq: firstSyncSeq,
+	}, nil
+}
+
+func (c *Client) SyncAllStates(ctx context.Context, token string, accountID *int64) ([]EmailState, error) {
+	res, err := c.syncFull(ctx, token, accountID)
+	if err != nil {
+		return nil, err
+	}
+	return res.States, nil
+}
+
+func (c *Client) DownloadRawEmail(ctx context.Context, token string, emailID int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/bridge/emails/%d/raw", c.baseURL, emailID), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Bridge-Secret", c.bridgeSecret)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return nil, ErrUnauthorized
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		return nil, ErrForbidden
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrNotFound
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("raw email download failed: http %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 32*1024*1024))
 }
 
 func (c *Client) GetMessagesBatch(ctx context.Context, token string, ids []int64) ([]MessageDetail, error) {

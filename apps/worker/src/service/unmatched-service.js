@@ -98,14 +98,28 @@ const unmatchedService = {
 		if (!target) throw new BizError('Unmatched email not found', 404);
 
 		await assertObjectDeleteQueue(c);
-		await c.env.db.batch([
+		const colStmt = c.env.db.prepare(`PRAGMA table_info('email')`);
+		const emailCols = typeof colStmt?.all === 'function' ? await colStmt.all() : { results: [] };
+		const hasRawKey = (emailCols?.results || []).some(col => col.name === 'raw_key');
+		const statements = [
 			c.env.db.prepare(`
 				INSERT OR REPLACE INTO object_delete_queue(key)
 				SELECT DISTINCT key FROM attachments WHERE email_id = ? AND user_id = ? AND account_id = ?
 			`).bind(id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID),
+		];
+		if (hasRawKey) {
+			statements.push(
+				c.env.db.prepare(`
+					INSERT OR IGNORE INTO object_delete_queue(key)
+					SELECT DISTINCT raw_key FROM email WHERE email_id = ? AND user_id = ? AND account_id = ? AND raw_key <> ''
+				`).bind(id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID)
+			);
+		}
+		statements.push(
 			c.env.db.prepare(`DELETE FROM attachments WHERE email_id = ? AND user_id = ? AND account_id = ?`).bind(id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID),
 			c.env.db.prepare(`DELETE FROM email WHERE email_id = ? AND user_id = ? AND account_id = ?`).bind(id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID),
-		]);
+		);
+		await c.env.db.batch(statements);
 	},
 
 	async getPolicy(c, adminUserId) {
@@ -137,15 +151,29 @@ const unmatchedService = {
 		const expiredIds = (expiredRows.results || []).map(r => r.email_id);
 		if (expiredIds.length === 0) return { cleanedCount: 0 };
 
+		const colStmt = c.env.db.prepare(`PRAGMA table_info('email')`);
+		const emailCols = typeof colStmt?.all === 'function' ? await colStmt.all() : { results: [] };
+		const hasRawKey = (emailCols?.results || []).some(col => col.name === 'raw_key');
 		for (const id of expiredIds) {
-			await c.env.db.batch([
+			const statements = [
 				c.env.db.prepare(`
 					INSERT OR REPLACE INTO object_delete_queue(key)
 					SELECT DISTINCT key FROM attachments WHERE email_id = ? AND user_id = ? AND account_id = ?
 				`).bind(id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID),
+			];
+			if (hasRawKey) {
+				statements.push(
+					c.env.db.prepare(`
+						INSERT OR IGNORE INTO object_delete_queue(key)
+						SELECT DISTINCT raw_key FROM email WHERE email_id = ? AND user_id = ? AND account_id = ? AND raw_key <> ''
+					`).bind(id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID)
+				);
+			}
+			statements.push(
 				c.env.db.prepare(`DELETE FROM attachments WHERE email_id = ? AND user_id = ? AND account_id = ?`).bind(id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID),
 				c.env.db.prepare(`DELETE FROM email WHERE email_id = ? AND user_id = ? AND account_id = ?`).bind(id, UNMATCHED_USER_ID, UNMATCHED_ACCOUNT_ID),
-			]);
+			);
+			await c.env.db.batch(statements);
 		}
 		return { cleanedCount: expiredIds.length };
 	},

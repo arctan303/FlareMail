@@ -419,12 +419,13 @@ describe.sequential('IMAP / SMTP Bridge (Schema 1201, Admin Config, Dual Auth & 
 		expect(stored?.subject).toBe('Wakeup Test');
 	});
 
-	it('supports non-blocking compatible upgrade from Schema 1200 to 1201', async () => {
+	it('supports non-blocking compatible upgrade from Schema 1200 to 1202', async () => {
 		const admin = await createUserAndLogin('admin@example.com', 'AdminPass123!', 1);
-		// Simulate an existing v1.2.0 database (missing bridge_config and 1201 marker)
+		// Simulate an existing v1.2.0 database (missing bridge_config, email_sync_event, and 1201/1202 markers)
 		await env.db.batch([
 			env.db.prepare('DROP TABLE IF EXISTS bridge_config'),
-			env.db.prepare('DELETE FROM schema_migrations WHERE version = 1201'),
+			env.db.prepare('DROP TABLE IF EXISTS email_sync_event'),
+			env.db.prepare('DELETE FROM schema_migrations WHERE version IN (1201, 1202)'),
 		]);
 
 		const statusBefore = (await (await api('/api/setup/status')).json()).data;
@@ -444,5 +445,157 @@ describe.sequential('IMAP / SMTP Bridge (Schema 1201, Admin Config, Dual Auth & 
 		const cfgAfter = (await (await api('/api/setting/bridge', { cookie: admin.cookie })).json()).data;
 		expect(cfgAfter.upgradeRequired).toBe(false);
 		expect(cfgAfter.enabled).toBe(false);
+	});
+
+	it('archives raw inbound EML to R2, serves lossless /bridge/emails/:id/raw with isolation, and supports sinceSeq delta sync', async () => {
+		const admin = await createUserAndLogin('admin@example.com', 'AdminPass123!', 1);
+		const userB = await createUserAndLogin('other@example.com', 'OtherPass123!', 0);
+		const adminToken = await createCliToken(admin.cookie, 'AdminBridge', ['mail:read', 'mail:modify', 'mail:send']);
+		const userBToken = await createCliToken(userB.cookie, 'UserBBridge', ['mail:read', 'mail:modify']);
+
+		const secret = (await (await api('/api/setting/bridge', {
+			method: 'PUT',
+			cookie: admin.cookie,
+			body: { enabled: true, domain: 'bridge.example.com' },
+		})).json()).data.secret;
+
+		// Inbound email with custom header -> archived verbatim in R2
+		const rawEml = [
+			'From: Sender <sender@outside.test>',
+			'To: admin@example.com',
+			'Subject: Lossless Raw Test',
+			'Message-ID: <lossless-1@outside.test>',
+			'X-Custom-Preserved: verbatim-123',
+			'MIME-Version: 1.0',
+			'Content-Type: text/plain; charset=utf-8',
+			'',
+			'Original raw body bytes.',
+		].join('\r\n');
+		const rawBytes = new TextEncoder().encode(rawEml);
+		const waitTasks = [];
+		await handleInboundEmail({
+			from: 'sender@outside.test',
+			to: 'admin@example.com',
+			rawSize: rawBytes.byteLength,
+			raw: new Response(rawBytes).body,
+			setReject: vi.fn(),
+			forward: vi.fn(),
+		}, runtimeEnv(), {
+			waitUntil(p) { waitTasks.push(p); },
+		});
+		await Promise.all(waitTasks);
+
+		// 1. Initial full sync returns hasRaw=true, rawSize, and syncSeq > 0
+		const fullSyncRes = await api('/api/bridge/sync', {
+			headers: { Authorization: `Bearer ${adminToken}`, 'X-Bridge-Secret': secret },
+		});
+		expect(fullSyncRes.status).toBe(200);
+		const fullSync = (await fullSyncRes.json()).data;
+		expect(fullSync.mode).toBe('full');
+		expect(fullSync.syncSeq).toBeGreaterThan(0);
+		expect(fullSync.states).toHaveLength(1);
+		const emailId = fullSync.states[0].id;
+		expect(fullSync.states[0].hasRaw).toBe(true);
+		expect(fullSync.states[0].rawSize).toBe(rawBytes.byteLength);
+
+		// 2. /api/bridge/emails/:id/raw returns verbatim R2 EML; other user gets 404
+		const rawRes = await api(`/api/bridge/emails/${emailId}/raw`, {
+			headers: { Authorization: `Bearer ${adminToken}`, 'X-Bridge-Secret': secret },
+		});
+		expect(rawRes.status).toBe(200);
+		expect(rawRes.headers.get('content-type')).toContain('message/rfc822');
+		expect(await rawRes.text()).toBe(rawEml);
+
+		const crossUserRaw = await api(`/api/bridge/emails/${emailId}/raw`, {
+			headers: { Authorization: `Bearer ${userBToken}`, 'X-Bridge-Secret': secret },
+		});
+		expect(crossUserRaw.status).toBe(404);
+
+		// 3. Up-to-date delta sync returns empty delta
+		const emptyDeltaRes = await api(`/api/bridge/sync?sinceSeq=${fullSync.syncSeq}`, {
+			headers: { Authorization: `Bearer ${adminToken}`, 'X-Bridge-Secret': secret },
+		});
+		const emptyDelta = (await emptyDeltaRes.json()).data;
+		expect(emptyDelta.mode).toBe('delta');
+		expect(emptyDelta.states).toEqual([]);
+		expect(emptyDelta.deletedIds).toEqual([]);
+
+		// 4. Web-side read + star produce delta sync events
+		await api('/api/email/read', {
+			method: 'PUT',
+			cookie: admin.cookie,
+			body: { emailIds: [emailId] },
+		});
+		await api('/api/star/add', {
+			method: 'POST',
+			cookie: admin.cookie,
+			body: { emailId },
+		});
+		const flagDelta = (await (await api(`/api/bridge/sync?sinceSeq=${fullSync.syncSeq}`, {
+			headers: { Authorization: `Bearer ${adminToken}`, 'X-Bridge-Secret': secret },
+		})).json()).data;
+		expect(flagDelta.mode).toBe('delta');
+		expect(flagDelta.syncSeq).toBeGreaterThan(fullSync.syncSeq);
+		expect(flagDelta.states).toHaveLength(1);
+		expect(flagDelta.states[0]).toMatchObject({ id: emailId, unread: false, starred: true });
+
+		// 5. Trash + purge produces deletedIds in delta and enqueues raw_key in object_delete_queue
+		await api(`/api/bridge/emails/${emailId}/trash`, {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${adminToken}`, 'X-Bridge-Secret': secret },
+		});
+		await api(`/api/bridge/emails/${emailId}`, {
+			method: 'DELETE',
+			headers: { Authorization: `Bearer ${adminToken}`, 'X-Bridge-Secret': secret },
+		});
+		const purgeDelta = (await (await api(`/api/bridge/sync?sinceSeq=${flagDelta.syncSeq}`, {
+			headers: { Authorization: `Bearer ${adminToken}`, 'X-Bridge-Secret': secret },
+		})).json()).data;
+		expect(purgeDelta.mode).toBe('delta');
+		expect(purgeDelta.deletedIds).toContain(emailId);
+		const queued = await env.db.prepare(`SELECT key FROM object_delete_queue WHERE key = ?`).bind(`raw/${emailId}.eml`).first();
+		expect(queued?.key).toBe(`raw/${emailId}.eml`);
+
+		// 6. Pruned sync_event history forces sinceSeq <= pruned_seq back to full mode
+		await env.db.prepare(`UPDATE email_sync_event SET create_time = datetime('now', '-40 days')`).run();
+		const { default: bridgeService } = await import('../src/service/bridge-service');
+		await bridgeService.pruneSyncEvents({ env });
+		const staleDelta = (await (await api(`/api/bridge/sync?sinceSeq=${fullSync.syncSeq}`, {
+			headers: { Authorization: `Bearer ${adminToken}`, 'X-Bridge-Secret': secret },
+		})).json()).data;
+		expect(staleDelta.mode).toBe('full');
+	});
+
+	it('skips forwarding inbound mail back to the same forwardEmail address while still forwarding third-party senders', async () => {
+		const admin = await createUserAndLogin('admin@example.com', 'AdminPass123!', 1);
+		await env.db.prepare(`UPDATE user SET forward_status = 0, forward_email = 'Personal@Gmail.com', main_forward_status = 0 WHERE user_id = ?`)
+			.bind(admin.userId)
+			.run();
+
+		const makeMessage = (fromAddr, subject) => {
+			const raw = new TextEncoder().encode(
+				`From: <${fromAddr}>\r\nTo: admin@example.com\r\nSubject: ${subject}\r\n\r\nhello`
+			);
+			return {
+				from: fromAddr,
+				to: 'admin@example.com',
+				rawSize: raw.byteLength,
+				raw: new Response(raw).body,
+				setReject: vi.fn(),
+				forward: vi.fn(async () => {}),
+			};
+		};
+
+		// 1. Sender matches forward_email (case-insensitive) -> stored, NOT forwarded back
+		const selfMsg = makeMessage('personal@gmail.com', 'Self Sent');
+		await handleInboundEmail(selfMsg, runtimeEnv(), { waitUntil() {} });
+		expect(selfMsg.setReject).not.toHaveBeenCalled();
+		expect(selfMsg.forward).not.toHaveBeenCalled();
+
+		// 2. Third-party sender -> stored AND forwarded
+		const otherMsg = makeMessage('someone@outside.test', 'External Mail');
+		await handleInboundEmail(otherMsg, runtimeEnv(), { waitUntil() {} });
+		expect(otherMsg.setReject).not.toHaveBeenCalled();
+		expect(otherMsg.forward).toHaveBeenCalledWith('Personal@Gmail.com');
 	});
 });

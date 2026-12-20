@@ -8,6 +8,7 @@ import mailRecoveryService from './mail-recovery-service';
 import managedDomainService from './managed-domain-service';
 import emailUtils from '../utils/email-utils';
 import { attConst, emailConst, isDel } from '../const/entity-const';
+import KvConst from '../const/kv-const';
 
 const MAX_DOMAIN_LENGTH = 253;
 const DEFAULT_NOTIFY_PORT = 443;
@@ -15,6 +16,7 @@ const NOTIFY_TIMEOUT_MS = 3000;
 const HEALTH_TIMEOUT_MS = 5000;
 const MAX_BATCH_IDS = 25;
 const MAX_SYNC_LIMIT = 1000;
+const BRIDGE_CONFIG_CACHE_TTL_SEC = 300;
 
 const FORBIDDEN_DOMAIN_SUFFIXES = [
 	'.local',
@@ -115,15 +117,50 @@ async function hasBridgeTable(c) {
 	return !!row;
 }
 
-async function readRawConfig(c) {
-	if (!await hasBridgeTable(c)) return null;
+async function hasSyncEventTable(c) {
+	const row = await c.env.db.prepare(
+		"SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'email_sync_event'"
+	).first();
+	return !!row;
+}
+
+async function hasRawEmailColumns(c) {
+	const cols = await c.env.db.prepare(`PRAGMA table_info('email')`).all();
+	const names = new Set((cols.results || []).map(col => col.name));
+	return names.has('raw_key') && names.has('raw_size');
+}
+
+async function invalidateConfigCache(c) {
+	if (!c?.env?.kv) return;
+	try {
+		await c.env.kv.delete(KvConst.BRIDGE_CONFIG);
+	} catch {}
+}
+
+async function readRawConfig(c, { bypassCache = false } = {}) {
+	if (!bypassCache && c?.env?.kv) {
+		try {
+			const cached = await c.env.kv.get(KvConst.BRIDGE_CONFIG, { type: 'json' });
+			if (cached && typeof cached === 'object') {
+				return cached.missing ? null : (cached.config || null);
+			}
+		} catch {}
+	}
+	if (!await hasBridgeTable(c)) {
+		if (c?.env?.kv) {
+			try {
+				await c.env.kv.put(KvConst.BRIDGE_CONFIG, JSON.stringify({ missing: true }), { expirationTtl: BRIDGE_CONFIG_CACHE_TTL_SEC });
+			} catch {}
+		}
+		return null;
+	}
 	const row = await c.env.db.prepare(`
 		SELECT enabled, domain, secret, notify_port AS notifyPort, revision, update_time AS updateTime
 		FROM bridge_config
 		WHERE id = 1
 	`).first();
 	if (!row) return null;
-	return {
+	const config = {
 		enabled: Number(row.enabled) === 1,
 		domain: String(row.domain || ''),
 		secret: String(row.secret || ''),
@@ -131,6 +168,12 @@ async function readRawConfig(c) {
 		revision: Number(row.revision) || 0,
 		updateTime: row.updateTime || '',
 	};
+	if (c?.env?.kv) {
+		try {
+			await c.env.kv.put(KvConst.BRIDGE_CONFIG, JSON.stringify({ missing: false, config }), { expirationTtl: BRIDGE_CONFIG_CACHE_TTL_SEC });
+		} catch {}
+	}
+	return config;
 }
 
 function serializeAdminConfig(raw, { includeSecret = false } = {}) {
@@ -172,7 +215,7 @@ function parseMessageIds(value) {
 
 const bridgeService = {
 	async getConfig(c) {
-		const raw = await readRawConfig(c);
+		const raw = await readRawConfig(c, { bypassCache: true });
 		return serializeAdminConfig(raw);
 	},
 
@@ -183,7 +226,7 @@ const bridgeService = {
 		if (!body || typeof body !== 'object' || Array.isArray(body)) {
 			throw new BizError('Invalid bridge configuration payload.', 400);
 		}
-		const current = await readRawConfig(c);
+		const current = await readRawConfig(c, { bypassCache: true });
 		const enabled = body.enabled !== undefined ? Boolean(body.enabled) : Boolean(current?.enabled);
 		const domain = body.domain !== undefined
 			? normalizeBridgeDomain(body.domain, { allowEmpty: !enabled })
@@ -211,7 +254,8 @@ const bridgeService = {
 				update_time = CURRENT_TIMESTAMP
 		`).bind(enabled ? 1 : 0, domain, secret, notifyPort).run();
 
-		const updated = await readRawConfig(c);
+		await invalidateConfigCache(c);
+		const updated = await readRawConfig(c, { bypassCache: true });
 		return serializeAdminConfig(updated, { includeSecret: secretGenerated });
 	},
 
@@ -219,7 +263,7 @@ const bridgeService = {
 		if (!await hasBridgeTable(c)) {
 			throw new BizError('Database upgrade 1201 is required before configuring IMAP / SMTP Bridge.', 503);
 		}
-		const current = await readRawConfig(c);
+		const current = await readRawConfig(c, { bypassCache: true });
 		const secret = generateBridgeSecret();
 		await c.env.db.prepare(`
 			INSERT INTO bridge_config (id, enabled, domain, secret, notify_port, revision, update_time)
@@ -235,12 +279,13 @@ const bridgeService = {
 			current?.notifyPort || DEFAULT_NOTIFY_PORT
 		).run();
 
-		const updated = await readRawConfig(c);
+		await invalidateConfigCache(c);
+		const updated = await readRawConfig(c, { bypassCache: true });
 		return serializeAdminConfig(updated, { includeSecret: true });
 	},
 
 	async revealSecret(c) {
-		const raw = await readRawConfig(c);
+		const raw = await readRawConfig(c, { bypassCache: true });
 		if (!raw) {
 			throw new BizError('Database upgrade 1201 is required before configuring IMAP / SMTP Bridge.', 503);
 		}
@@ -251,7 +296,7 @@ const bridgeService = {
 	},
 
 	async testConnection(c) {
-		const raw = await readRawConfig(c);
+		const raw = await readRawConfig(c, { bypassCache: true });
 		if (!raw) {
 			throw new BizError('Database upgrade 1201 is required before testing Bridge.', 503);
 		}
@@ -379,9 +424,69 @@ const bridgeService = {
 		return task;
 	},
 
+	async recordChange(c, userId, emailIds, action = 'upsert', event = 'state_change') {
+		const uid = Number(userId);
+		if (!Number.isSafeInteger(uid) || uid <= 0 || !c?.env?.db) return;
+		const rawList = Array.isArray(emailIds) ? emailIds : [emailIds];
+		const ids = [...new Set(rawList.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))];
+		if (ids.length === 0) return;
+		const normalizedAction = action === 'delete' ? 'delete' : 'upsert';
+		try {
+			if (await hasSyncEventTable(c)) {
+				const statements = [];
+				for (let i = 0; i < ids.length; i += 30) {
+					const chunk = ids.slice(i, i + 30);
+					const placeholders = chunk.map(() => '(?, ?, ?)').join(', ');
+					statements.push(
+						c.env.db.prepare(`INSERT INTO email_sync_event (user_id, email_id, action) VALUES ${placeholders}`)
+							.bind(...chunk.flatMap(id => [uid, id, normalizedAction]))
+					);
+				}
+				if (statements.length > 0) {
+					await c.env.db.batch(statements);
+				}
+			}
+		} catch (error) {
+			console.warn('Bridge recordChange failed', error?.message || error?.name || 'unknown error');
+		}
+		this.notify(c, { userId: uid, emailId: ids[0], event });
+	},
+
+	async pruneSyncEvents(c) {
+		if (!c?.env?.db) return;
+		try {
+			if (!await hasSyncEventTable(c)) return;
+			const row = await c.env.db.prepare(
+				`SELECT COALESCE(MAX(seq), 0) AS maxPruned FROM email_sync_event WHERE create_time <= datetime('now', '-30 days')`
+			).first();
+			const maxPruned = Number(row?.maxPruned || 0);
+			if (maxPruned <= 0) return;
+			const hasMeta = await c.env.db.prepare(
+				`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'email_sync_meta'`
+			).first();
+			const statements = [];
+			if (hasMeta) {
+				statements.push(
+					c.env.db.prepare(`
+						INSERT INTO email_sync_meta (id, pruned_seq) VALUES (1, ?)
+						ON CONFLICT(id) DO UPDATE SET pruned_seq = MAX(email_sync_meta.pruned_seq, excluded.pruned_seq)
+					`).bind(maxPruned)
+				);
+			}
+			statements.push(
+				c.env.db.prepare(`DELETE FROM email_sync_event WHERE seq <= ?`).bind(maxPruned)
+			);
+			await c.env.db.batch(statements);
+		} catch (error) {
+			console.warn('Bridge pruneSyncEvents failed', error?.message || error?.name || 'unknown error');
+		}
+	},
+
 	async syncStates(c, userId, query = {}) {
 		const afterId = query.afterId === undefined || query.afterId === '' ? 0 : Number(query.afterId);
 		if (!Number.isSafeInteger(afterId) || afterId < 0) throw new BizError('Invalid afterId.', 400);
+		const sinceSeq = query.sinceSeq === undefined || query.sinceSeq === '' ? 0 : Number(query.sinceSeq);
+		if (!Number.isSafeInteger(sinceSeq) || sinceSeq < 0) throw new BizError('Invalid sinceSeq.', 400);
 		const limit = query.limit === undefined || query.limit === '' ? 500 : Number(query.limit);
 		if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SYNC_LIMIT) {
 			throw new BizError(`Invalid limit. Must be between 1 and ${MAX_SYNC_LIMIT}.`, 400);
@@ -392,9 +497,141 @@ const bridgeService = {
 			if (!owned) throw new BizError('Email account not found.', 404);
 		}
 
+		const [syncEventsReady, rawColsReady] = await Promise.all([
+			hasSyncEventTable(c),
+			hasRawEmailColumns(c),
+		]);
+		const rawSelect = rawColsReady
+			? ', e.raw_key AS rawKey, e.raw_size AS rawSize'
+			: ", '' AS rawKey, 0 AS rawSize";
+
+		const mapStateRow = row => ({
+			id: Number(row.id),
+			accountId: Number(row.accountId),
+			type: Number(row.type),
+			isDel: Number(row.isDel) === isDel.DELETE,
+			unread: Number(row.unread) === emailConst.unread.UNREAD,
+			starred: Number(row.starred) === 1,
+			deletedAt: row.deletedAt || null,
+			createTime: row.createTime || '',
+			hasRaw: Boolean(row.rawKey),
+			rawSize: Number(row.rawSize) || 0,
+		});
+
+		let latestSeq = 0;
+		let prunedSeq = 0;
+		if (syncEventsReady) {
+			const [seqRow, metaTable] = await Promise.all([
+				c.env.db.prepare(`SELECT COALESCE(MAX(seq), 0) AS maxSeq FROM email_sync_event WHERE user_id = ?`).bind(userId).first(),
+				c.env.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'email_sync_meta'`).first(),
+			]);
+			latestSeq = Number(seqRow?.maxSeq || 0);
+			if (metaTable) {
+				const metaRow = await c.env.db.prepare(`SELECT pruned_seq AS prunedSeq FROM email_sync_meta WHERE id = 1`).first();
+				prunedSeq = Number(metaRow?.prunedSeq || 0);
+			}
+		}
+
 		let accountClause = '';
 		if (accountId !== null) {
 			accountClause = ' AND e.account_id = ?';
+		}
+
+		// Incremental delta sync when sinceSeq > 0, email_sync_event is available,
+		// and sinceSeq is strictly newer than any pruned history watermark.
+		if (sinceSeq > 0 && syncEventsReady && sinceSeq > prunedSeq) {
+			if (latestSeq === 0 || sinceSeq >= latestSeq) {
+				return {
+					mode: 'delta',
+					states: [],
+					deletedIds: [],
+					hasMore: false,
+					nextAfterId: 0,
+					syncSeq: Math.max(sinceSeq, latestSeq),
+				};
+			}
+
+			const evRes = await c.env.db.prepare(`
+				SELECT seq, email_id AS emailId, action
+				FROM email_sync_event
+				WHERE user_id = ? AND seq > ?
+				ORDER BY seq ASC
+				LIMIT ?
+			`).bind(userId, sinceSeq, limit + 1).all();
+
+			const evRows = evRes.results || [];
+			const hasMore = evRows.length > limit;
+			const evSlice = hasMore ? evRows.slice(0, limit) : evRows;
+			const nextSyncSeq = evSlice.length > 0 ? Number(evSlice[evSlice.length - 1].seq) : sinceSeq;
+
+			// Collapse multiple events for the same email_id (latest action wins)
+			const latestByEmail = new Map();
+			for (const ev of evSlice) {
+				latestByEmail.set(Number(ev.emailId), String(ev.action || 'upsert'));
+			}
+
+			const upsertIds = [];
+			const deletedSet = new Set();
+			for (const [eid, act] of latestByEmail.entries()) {
+				if (act === 'delete') {
+					deletedSet.add(eid);
+				} else {
+					upsertIds.push(eid);
+				}
+			}
+
+			const states = [];
+			const foundUpsertSet = new Set();
+			for (let i = 0; i < upsertIds.length; i += 80) {
+				const chunk = upsertIds.slice(i, i + 80);
+				const placeholders = chunk.map(() => '?').join(', ');
+				// Query without accountId filter first so we can distinguish "belongs to another
+				// alias of the same user" from "deleted/expired".
+				const res = await c.env.db.prepare(`
+					SELECT e.email_id AS id,
+					       e.account_id AS accountId,
+					       e.type AS type,
+					       e.is_del AS isDel,
+					       e.unread AS unread,
+					       e.deleted_at AS deletedAt,
+					       e.create_time AS createTime
+					       ${rawSelect},
+					       EXISTS (
+					           SELECT 1 FROM star s WHERE s.user_id = e.user_id AND s.email_id = e.email_id
+					       ) AS starred
+					FROM email e
+					WHERE e.user_id = ?
+					  AND e.email_id IN (${placeholders})
+					  AND e.status <> ?
+					  AND (
+					      e.is_del = 0
+					      OR (e.is_del = 1 AND e.deleted_at IS NOT NULL AND e.deleted_at > datetime('now', '-30 days'))
+					  )
+					ORDER BY e.email_id ASC
+				`).bind(userId, ...chunk, emailConst.status.SAVING).all();
+				for (const row of (res.results || [])) {
+					const mapped = mapStateRow(row);
+					foundUpsertSet.add(mapped.id);
+					if (accountId === null || mapped.accountId === accountId) {
+						states.push(mapped);
+					}
+				}
+			}
+
+			for (const eid of upsertIds) {
+				if (!foundUpsertSet.has(eid)) {
+					deletedSet.add(eid);
+				}
+			}
+
+			return {
+				mode: 'delta',
+				states,
+				deletedIds: [...deletedSet],
+				hasMore,
+				nextAfterId: 0,
+				syncSeq: nextSyncSeq,
+			};
 		}
 
 		const result = await c.env.db.prepare(`
@@ -404,7 +641,8 @@ const bridgeService = {
 			       e.is_del AS isDel,
 			       e.unread AS unread,
 			       e.deleted_at AS deletedAt,
-			       e.create_time AS createTime,
+			       e.create_time AS createTime
+			       ${rawSelect},
 			       EXISTS (
 			           SELECT 1 FROM star s WHERE s.user_id = e.user_id AND s.email_id = e.email_id
 			       ) AS starred
@@ -424,21 +662,49 @@ const bridgeService = {
 		const rows = result.results || [];
 		const hasMore = rows.length > limit;
 		const slice = hasMore ? rows.slice(0, limit) : rows;
-		const states = slice.map(row => ({
-			id: Number(row.id),
-			accountId: Number(row.accountId),
-			type: Number(row.type),
-			isDel: Number(row.isDel) === isDel.DELETE,
-			unread: Number(row.unread) === emailConst.unread.UNREAD,
-			starred: Number(row.starred) === 1,
-			deletedAt: row.deletedAt || null,
-			createTime: row.createTime || '',
-		}));
+		const states = slice.map(mapStateRow);
 		const nextAfterId = states.length > 0 ? states[states.length - 1].id : afterId;
 		return {
+			mode: 'full',
 			states,
+			deletedIds: [],
 			hasMore,
 			nextAfterId,
+			syncSeq: latestSeq,
+		};
+	},
+
+	async getRawEmail(c, userId, emailId) {
+		const id = positiveId(emailId, 'emailId');
+		if (!c?.env?.r2) {
+			throw new BizError('Raw message storage is not enabled.', 404);
+		}
+		if (!await hasRawEmailColumns(c)) {
+			throw new BizError('Raw message not available.', 404);
+		}
+		const row = await c.env.db.prepare(`
+			SELECT raw_key AS rawKey, raw_size AS rawSize
+			FROM email
+			WHERE user_id = ?
+			  AND email_id = ?
+			  AND status <> ?
+			  AND (
+			      is_del = 0
+			      OR (is_del = 1 AND deleted_at IS NOT NULL AND deleted_at > datetime('now', '-30 days'))
+			  )
+			LIMIT 1
+		`).bind(userId, id, emailConst.status.SAVING).first();
+		if (!row || !row.rawKey) {
+			throw new BizError('Raw message not available.', 404);
+		}
+		const obj = await c.env.r2.get(row.rawKey);
+		if (!obj) {
+			throw new BizError('Raw message not available.', 404);
+		}
+		return {
+			emailId: id,
+			body: obj.body,
+			size: Number(obj.size || row.rawSize || 0),
 		};
 	},
 
@@ -449,6 +715,10 @@ const bridgeService = {
 		}
 		const ids = [...new Set(rawIds.map(id => positiveId(id, 'emailId')))];
 		const placeholders = ids.map(() => '?').join(', ');
+		const rawColsReady = await hasRawEmailColumns(c);
+		const rawSelect = rawColsReady
+			? ', e.raw_key AS rawKey, e.raw_size AS rawSize'
+			: ", '' AS rawKey, 0 AS rawSize";
 
 		const [emailsRes, attsRes, starsRes] = await Promise.all([
 			c.env.db.prepare(`
@@ -476,6 +746,7 @@ const bridgeService = {
 				       e.is_del AS isDel,
 				       e.deleted_at AS deletedAt,
 				       e.create_time AS createTime
+				       ${rawSelect}
 				FROM email e
 				LEFT JOIN account a ON a.account_id = e.account_id AND a.user_id = e.user_id
 				WHERE e.user_id = ?
@@ -554,6 +825,8 @@ const bridgeService = {
 			isDel: Number(row.isDel) === isDel.DELETE,
 			deletedAt: row.deletedAt || null,
 			createTime: row.createTime || '',
+			hasRaw: Boolean(row.rawKey),
+			rawSize: Number(row.rawSize) || 0,
 			attachments: attsByEmail.get(Number(row.id)) || [],
 		}));
 

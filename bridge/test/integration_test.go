@@ -26,13 +26,20 @@ import (
 )
 
 type mockWorker struct {
-	mu           sync.Mutex
-	bridgeSecret string
-	validToken   string
-	states       []client.EmailState
-	details      map[int64]client.MessageDetail
-	attachments  map[string][]byte
-	sentRequests []client.SendRequest
+	mu              sync.Mutex
+	bridgeSecret    string
+	validToken      string
+	states          []client.EmailState
+	details         map[int64]client.MessageDetail
+	attachments     map[string][]byte
+	rawEMLs         map[int64][]byte
+	attDownloads    int
+	rawDownloads    int
+	deltaCalls      int
+	syncSeq         int64
+	deltaStates     []client.EmailState
+	deltaDeletedIDs []int64
+	sentRequests    []client.SendRequest
 }
 
 func newMockWorker() *mockWorker {
@@ -111,6 +118,20 @@ func (m *mockWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case r.Method == http.MethodGet && r.URL.Path == "/api/bridge/sync":
 		accFilter := r.URL.Query().Get("accountId")
+		sinceSeqStr := r.URL.Query().Get("sinceSeq")
+		if sinceSeqStr != "" && sinceSeqStr != "0" && m.syncSeq > 0 {
+			m.deltaCalls++
+			writeOK(client.SyncResponse{
+				Mode:       "delta",
+				States:     m.deltaStates,
+				DeletedIDs: m.deltaDeletedIDs,
+				HasMore:    false,
+				SyncSeq:    m.syncSeq,
+			})
+			m.deltaStates = nil
+			m.deltaDeletedIDs = nil
+			return
+		}
 		var filtered []client.EmailState
 		for _, st := range m.states {
 			if accFilter == "2" && st.AccountID != 2 {
@@ -118,7 +139,7 @@ func (m *mockWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			filtered = append(filtered, st)
 		}
-		writeOK(client.SyncResponse{States: filtered, HasMore: false, NextAfterID: 103})
+		writeOK(client.SyncResponse{Mode: "full", States: filtered, HasMore: false, NextAfterID: 103, SyncSeq: m.syncSeq})
 	case r.Method == http.MethodPost && r.URL.Path == "/api/bridge/messages/batch":
 		var req struct {
 			IDs []int64 `json:"ids"`
@@ -132,10 +153,23 @@ func (m *mockWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeOK(client.BatchMessagesResponse{Messages: out})
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/bridge/attachments/"):
+		m.attDownloads++
 		key := strings.TrimPrefix(r.URL.Path, "/api/bridge/attachments/")
 		if data, ok := m.attachments[key]; ok {
 			_, _ = w.Write(data)
 			return
+		}
+		http.NotFound(w, r)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/bridge/emails/") && strings.HasSuffix(r.URL.Path, "/raw"):
+		m.rawDownloads++
+		for id, raw := range m.rawEMLs {
+			if strings.Contains(r.URL.Path, "/"+strings.TrimSpace(string(rune('0'+id/100)))) || strings.HasSuffix(r.URL.Path, "/102/raw") {
+				if id == 102 && strings.HasSuffix(r.URL.Path, "/102/raw") {
+					w.Header().Set("Content-Type", "message/rfc822")
+					_, _ = w.Write(raw)
+					return
+				}
+			}
 		}
 		http.NotFound(w, r)
 	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/bridge/emails/") && strings.HasSuffix(r.URL.Path, "/flags"):
@@ -391,5 +425,147 @@ func TestBridgeEndToEndIMAPAndSMTP(t *testing.T) {
 	}
 	if strings.TrimSpace(sent.Text) != "Replying from mail client!" {
 		t.Fatalf("unexpected body text: %q", sent.Text)
+	}
+}
+
+func TestBridgeRawEMLDeltaSyncAndZeroAttachmentStructure(t *testing.T) {
+	worker := newMockWorker()
+	rawOriginal := []byte("From: Boss <boss@client.test>\r\nTo: work@alias.example.com\r\nSubject: Alias Thread\r\nMessage-ID: <msg-102@client.test>\r\nX-Original-Header: preserved-raw\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nExact R2 raw bytes.")
+	worker.rawEMLs = map[int64][]byte{102: rawOriginal}
+	worker.states[1].HasRaw = true
+	worker.states[1].RawSize = int64(len(rawOriginal))
+	d102 := worker.details[102]
+	d102.HasRaw = true
+	d102.RawSize = int64(len(rawOriginal))
+	worker.details[102] = d102
+	worker.syncSeq = 10
+
+	workerSrv := httptest.NewServer(worker)
+	defer workerSrv.Close()
+
+	store, err := cache.Open(filepath.Join(t.TempDir(), "bridge.db"), 16*1024*1024)
+	if err != nil {
+		t.Fatalf("open cache: %v", err)
+	}
+	defer store.Close()
+
+	cfg := &config.Config{
+		FlareMailURL:      workerSrv.URL,
+		BridgeSecret:      worker.bridgeSecret,
+		BridgeDomain:      "bridge.example.com",
+		AllowInsecureTest: true,
+	}
+	api := client.New(cfg.FlareMailURL, cfg.BridgeSecret)
+	coord := syncer.New(api, store, time.Hour)
+
+	imapSrv := imapserver.NewServer(cfg, api, store, coord, nil)
+	imapLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("imap listen: %v", err)
+	}
+	go func() { _ = imapSrv.Serve(imapLn) }()
+	defer imapSrv.Close()
+
+	flagCh := make(chan struct{}, 4)
+	c, err := imapclient.DialInsecure(imapLn.Addr().String(), &imapclient.Options{
+		UnilateralDataHandler: &imapclient.UnilateralDataHandler{
+			Fetch: func(msg *imapclient.FetchMessageData) {
+				_, _ = msg.Collect()
+				select {
+				case flagCh <- struct{}{}:
+				default:
+				}
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("imap dial: %v", err)
+	}
+	defer c.Close()
+
+	if err := c.Login("me@example.com", worker.validToken).Wait(); err != nil {
+		t.Fatalf("login failed: %v", err)
+	}
+	if _, err := c.Select("INBOX", nil).Wait(); err != nil {
+		t.Fatalf("select failed: %v", err)
+	}
+
+	// 1. ENVELOPE + RFC822.SIZE on UID 101 & 102 performs ZERO attachment/raw downloads;
+	//    BODYSTRUCTURE on non-raw UID 101 also performs ZERO attachment downloads.
+	var allSet imap.UIDSet
+	allSet.AddRange(101, 102)
+	metaFetched, err := c.Fetch(allSet, &imap.FetchOptions{
+		UID:        true,
+		Envelope:   true,
+		RFC822Size: true,
+	}).Collect()
+	if err != nil || len(metaFetched) != 2 {
+		t.Fatalf("metadata FETCH failed: %v (len=%d)", err, len(metaFetched))
+	}
+	var set101 imap.UIDSet
+	set101.AddNum(101)
+	bsFetched, err := c.Fetch(set101, &imap.FetchOptions{
+		UID:           true,
+		BodyStructure: &imap.FetchItemBodyStructure{Extended: true},
+	}).Collect()
+	if err != nil || len(bsFetched) != 1 {
+		t.Fatalf("BODYSTRUCTURE FETCH 101 failed: %v", err)
+	}
+	worker.mu.Lock()
+	if worker.attDownloads != 0 || worker.rawDownloads != 0 {
+		t.Fatalf("expected 0 attachment/raw downloads for ENVELOPE+RFC822.SIZE and non-raw BODYSTRUCTURE, got att=%d raw=%d", worker.attDownloads, worker.rawDownloads)
+	}
+	worker.mu.Unlock()
+	if metaFetched[1].RFC822Size != int64(len(rawOriginal)) {
+		t.Fatalf("expected exact R2 raw size %d for UID 102, got %d", len(rawOriginal), metaFetched[1].RFC822Size)
+	}
+
+	// 2. Full BODY[] on UID 102 fetches verbatim R2 raw EML (with custom header preserved)
+	var set102 imap.UIDSet
+	set102.AddNum(102)
+	bodySec := &imap.FetchItemBodySection{Peek: true}
+	rawFetched, err := c.Fetch(set102, &imap.FetchOptions{
+		UID:         true,
+		BodySection: []*imap.FetchItemBodySection{bodySec},
+	}).Collect()
+	if err != nil || len(rawFetched) != 1 {
+		t.Fatalf("full FETCH 102 failed: %v", err)
+	}
+	gotRaw := string(rawFetched[0].FindBodySection(bodySec))
+	if gotRaw != string(rawOriginal) {
+		t.Fatalf("expected verbatim R2 EML, got %q", gotRaw)
+	}
+	worker.mu.Lock()
+	if worker.rawDownloads != 1 {
+		t.Fatalf("expected 1 raw download for UID 102, got %d", worker.rawDownloads)
+	}
+	worker.mu.Unlock()
+
+	// 3. Server-side flag change delivered via delta sync + NOOP pushes unsolicited FLAGS update
+	worker.mu.Lock()
+	worker.syncSeq = 11
+	updated101 := worker.states[0]
+	updated101.Unread = false
+	updated101.Starred = true
+	worker.deltaStates = []client.EmailState{updated101}
+	worker.mu.Unlock()
+
+	if err := coord.SyncNow(t.Context(), "me@example.com", worker.validToken, nil, 0); err != nil {
+		t.Fatalf("delta sync failed: %v", err)
+	}
+	if err := c.Noop().Wait(); err != nil {
+		t.Fatalf("NOOP failed: %v", err)
+	}
+
+	worker.mu.Lock()
+	if worker.deltaCalls < 1 {
+		t.Fatalf("expected delta sync API call (sinceSeq > 0), got %d", worker.deltaCalls)
+	}
+	worker.mu.Unlock()
+
+	select {
+	case <-flagCh:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("expected unsolicited FLAGS push after server-side delta flag change")
 	}
 }

@@ -96,8 +96,8 @@ describe.sequential('v1.2.0 clean baseline (Schema 1200) and new endpoints', () 
 		expect(emailCols).toContain('raw_headers');
 
 		const versions = ((await env.db.prepare('SELECT version FROM schema_migrations ORDER BY version ASC').all()).results || []).map(r => r.version);
-		expect(versions).toEqual([1200, LATEST_SCHEMA_VERSION]);
-		expect(LATEST_SCHEMA_VERSION).toBe(1201);
+		expect(versions).toEqual([1200, 1201, LATEST_SCHEMA_VERSION]);
+		expect(LATEST_SCHEMA_VERSION).toBe(1202);
 		expect(MIN_UPGRADE_SCHEMA_VERSION).toBe(332);
 
 		// Verify case-insensitive unique email indexes on user and account tables
@@ -318,7 +318,8 @@ describe.sequential('v1.2.0 clean baseline (Schema 1200) and new endpoints', () 
 		expect(rawData.headers).toContain('Authentication-Results: spf=pass');
 		expect(rawData.headers).toContain('Message-ID: <header-test@outside.test>');
 		expect(rawData.headers).not.toContain('X-Ignored-Custom');
-		expect(rawData.eml).toContain('MIME-Version: 1.0');
+		expect(rawData.original).toBe(true);
+		expect(rawData.eml).toBe(rawMime);
 		expect(rawData.eml).toContain('Plain body content');
 	});
 });

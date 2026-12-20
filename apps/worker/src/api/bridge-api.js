@@ -122,6 +122,21 @@ app.get('/bridge/attachments/*', async c => {
 	});
 });
 
+app.get('/bridge/emails/:id/raw', async c => {
+	c.header('Cache-Control', 'no-store');
+	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'bridge-raw', 120);
+	const userId = userContext.getUserId(c);
+	const raw = await bridgeService.getRawEmail(c, userId, c.req.param('id'));
+	const headers = {
+		'Content-Type': 'message/rfc822',
+		'Cache-Control': 'no-store',
+	};
+	if (raw.size > 0) {
+		headers['Content-Length'] = String(raw.size);
+	}
+	return new Response(raw.body, { headers });
+});
+
 app.put('/bridge/emails/:id/flags', async c => {
 	c.header('Cache-Control', 'no-store');
 	await securityService.rateLimit(c, 'API_RATE_LIMITER', 'bridge-flags', 120);

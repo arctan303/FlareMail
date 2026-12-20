@@ -171,6 +171,23 @@ export async function email(message, env, ctx) {
 		}
 		let emailRow = await emailService.receive({ env }, params, cidAttachments);
 		await markExternalIngress({env},emailRow.emailId);
+		if (env.r2) {
+			try {
+				const emailCols = await env.db.prepare(`PRAGMA table_info('email')`).all();
+				const hasRawCols = (emailCols.results || []).some(col => col.name === 'raw_key');
+				if (hasRawCols) {
+					const rawKey = `raw/${emailRow.emailId}.eml`;
+					await env.r2.put(rawKey, rawMessage, {
+						httpMetadata: { contentType: 'message/rfc822' },
+					});
+					await env.db.prepare(`UPDATE email SET raw_key = ?, raw_size = ? WHERE email_id = ?`)
+						.bind(rawKey, rawMessage.byteLength, emailRow.emailId)
+						.run();
+				}
+			} catch (rawErr) {
+				console.warn('Failed to archive raw inbound EML to R2', rawErr?.message || rawErr?.name || 'unknown error');
+			}
+		}
 		attachments.forEach(attachment => {
 			attachment.emailId = emailRow.emailId;
 			attachment.userId = emailRow.userId;
@@ -207,13 +224,22 @@ export async function email(message, env, ctx) {
 		);
 
 		if (account && account.userId) {
-			bridgeService.notify(
+			await bridgeService.recordChange(
 				{ env, executionCtx: ctx },
-				{ userId: account.userId, emailId: emailRow.emailId, event: 'new_mail' }
+				account.userId,
+				emailRow.emailId,
+				'upsert',
+				'new_mail'
 			);
 		}
 
+		const forwardTarget = String(userRow?.forwardEmail || '').trim().toLowerCase();
+		const envelopeFrom = String(message.from || '').trim().toLowerCase();
+		const headerFrom = String(parsedEmail.from?.address || '').trim().toLowerCase();
+		const isSelfForward = Boolean(forwardTarget) && (envelopeFrom === forwardTarget || headerFrom === forwardTarget);
+
 		if (
+			!isSelfForward &&
 			!(parsedEmail.headers || []).some(header => String(header.key).toLowerCase() === 'x-flaremail-forwarded' && String(header.value).trim() === '1') &&
 			userRow &&
 			userRow.isDel === isDel.NORMAL &&

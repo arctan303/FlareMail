@@ -8,6 +8,7 @@ import { isDel } from '../const/entity-const';
 import attService from "./att-service";
 import { t } from '../i18n/i18n'
 import accountService from './account-service';
+import bridgeService from './bridge-service';
 const starService = {
 
 	async add(c, params, userId) {
@@ -28,6 +29,7 @@ const starService = {
 		}
 
 		await orm(c).insert(star).values({ userId, emailId }).onConflictDoNothing().run();
+		await bridgeService.recordChange(c, userId, emailId, 'upsert', 'flag_change');
 	},
 
 	async cancel(c, params, userId) {
@@ -38,6 +40,7 @@ const starService = {
 				eq(star.userId, userId),
 				eq(star.emailId, emailId)))
 			.run();
+		await bridgeService.recordChange(c, userId, emailId, 'upsert', 'flag_change');
 	},
 
 	async list(c, params, userId) {

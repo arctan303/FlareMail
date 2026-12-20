@@ -1,5 +1,14 @@
-import { BRIDGE_CONFIG_TABLE_SQL, CLEAN_SETTING_COLUMNS, CLEAN_SETTING_TABLE_SQL, ensureMigrationTable } from './schema';
+import {
+	BRIDGE_CONFIG_TABLE_SQL,
+	CLEAN_SETTING_COLUMNS,
+	CLEAN_SETTING_TABLE_SQL,
+	EMAIL_SYNC_EVENT_INDEX_SQL,
+	EMAIL_SYNC_EVENT_TABLE_SQL,
+	EMAIL_SYNC_META_TABLE_SQL,
+	ensureMigrationTable,
+} from './schema';
 import { LATEST_SCHEMA_VERSION, MIN_UPGRADE_SCHEMA_VERSION } from './patch-catalog';
+import KvConst from '../const/kv-const';
 
 export const migrations = {
 	ensureMigrationTable,
@@ -45,14 +54,19 @@ export const migrations = {
 	async isBaselineApplied(c) {
 		if (!await this.isV1200BaselineApplied(c)) return false;
 		if (!await this.hasMigrationMarker(c, LATEST_SCHEMA_VERSION)) return false;
-		return this.hasTable(c, 'bridge_config');
+		if (!await this.hasTable(c, 'bridge_config')) return false;
+		if (!await this.hasTable(c, 'email_sync_event')) return false;
+		if (!await this.hasTable(c, 'email_sync_meta')) return false;
+		const emailCols = await c.env.db.prepare(`PRAGMA table_info('email')`).all();
+		const names = new Set((emailCols.results || []).map(col => col.name));
+		return names.has('raw_key') && names.has('raw_size');
 	},
 
 	async preflightUpgrade(c) {
 		const maxVersion = await this.getMaxAppliedVersion(c);
 		if (maxVersion >= LATEST_SCHEMA_VERSION) return { status: 'current', maxVersion };
-		if (maxVersion === 1200 && await this.isV1200BaselineApplied(c)) {
-			return { status: 'upgrade-1200-to-1201', maxVersion };
+		if (maxVersion >= 1200 && await this.isV1200BaselineApplied(c)) {
+			return { status: 'upgrade-120x-to-latest', maxVersion };
 		}
 		if (maxVersion < MIN_UPGRADE_SCHEMA_VERSION) {
 			throw new Error(
@@ -78,11 +92,39 @@ export const migrations = {
 		]);
 	},
 
+	async upgradeTo1202(c) {
+		const db = c.env.db;
+		const emailColsRes = await db.prepare(`PRAGMA table_info('email')`).all();
+		const emailCols = new Set((emailColsRes.results || []).map(col => col.name));
+		const statements = [
+			db.prepare(BRIDGE_CONFIG_TABLE_SQL),
+			db.prepare(`INSERT OR IGNORE INTO bridge_config(id) VALUES (1)`),
+			db.prepare(`INSERT OR IGNORE INTO schema_migrations(version) VALUES (1201)`),
+		];
+		if (!emailCols.has('raw_key')) {
+			statements.push(db.prepare(`ALTER TABLE email ADD COLUMN raw_key TEXT NOT NULL DEFAULT ''`));
+		}
+		if (!emailCols.has('raw_size')) {
+			statements.push(db.prepare(`ALTER TABLE email ADD COLUMN raw_size INTEGER NOT NULL DEFAULT 0`));
+		}
+		statements.push(
+			db.prepare(EMAIL_SYNC_EVENT_TABLE_SQL),
+			db.prepare(EMAIL_SYNC_EVENT_INDEX_SQL),
+			db.prepare(EMAIL_SYNC_META_TABLE_SQL),
+			db.prepare(`INSERT OR IGNORE INTO email_sync_meta(id, pruned_seq) VALUES (1, 0)`),
+			db.prepare(`INSERT OR IGNORE INTO schema_migrations(version) VALUES (1202)`),
+		);
+		await db.batch(statements);
+		if (c?.env?.kv) {
+			try { await c.env.kv.delete(KvConst.BRIDGE_CONFIG); } catch {}
+		}
+	},
+
 	async upgradeFrom332To1200(c) {
 		const preflight = await this.preflightUpgrade(c);
 		if (preflight.status === 'current' && await this.isBaselineApplied(c)) return;
-		if (preflight.status === 'upgrade-1200-to-1201') {
-			await this.upgradeFrom1200To1201(c);
+		if (preflight.status === 'upgrade-120x-to-latest') {
+			await this.upgradeTo1202(c);
 			return;
 		}
 
@@ -132,13 +174,27 @@ export const migrations = {
 		if (!emailCols.has('raw_headers')) {
 			statements.push(db.prepare(`ALTER TABLE email ADD COLUMN raw_headers TEXT NOT NULL DEFAULT ''`));
 		}
+		if (!emailCols.has('raw_key')) {
+			statements.push(db.prepare(`ALTER TABLE email ADD COLUMN raw_key TEXT NOT NULL DEFAULT ''`));
+		}
+		if (!emailCols.has('raw_size')) {
+			statements.push(db.prepare(`ALTER TABLE email ADD COLUMN raw_size INTEGER NOT NULL DEFAULT 0`));
+		}
 
-		// 5. Mark schema 1200 baseline applied and apply 1201 bridge_config
+		// 5. Mark schema 1200 baseline applied and apply 1201/1202 patches
 		statements.push(db.prepare(`INSERT OR IGNORE INTO schema_migrations(version) VALUES (1200)`));
 		statements.push(db.prepare(BRIDGE_CONFIG_TABLE_SQL));
 		statements.push(db.prepare(`INSERT OR IGNORE INTO bridge_config(id) VALUES (1)`));
 		statements.push(db.prepare(`INSERT OR IGNORE INTO schema_migrations(version) VALUES (1201)`));
+		statements.push(db.prepare(EMAIL_SYNC_EVENT_TABLE_SQL));
+		statements.push(db.prepare(EMAIL_SYNC_EVENT_INDEX_SQL));
+		statements.push(db.prepare(EMAIL_SYNC_META_TABLE_SQL));
+		statements.push(db.prepare(`INSERT OR IGNORE INTO email_sync_meta(id, pruned_seq) VALUES (1, 0)`));
+		statements.push(db.prepare(`INSERT OR IGNORE INTO schema_migrations(version) VALUES (1202)`));
 
 		await db.batch(statements);
+		if (c?.env?.kv) {
+			try { await c.env.kv.delete(KvConst.BRIDGE_CONFIG); } catch {}
+		}
 	},
 };

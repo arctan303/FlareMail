@@ -101,11 +101,17 @@ func ParseOutgoing(r io.Reader) (*ParsedMessage, error) {
 				if filename == "" {
 					filename = ctParams["name"]
 				}
+				cid := strings.Trim(strings.TrimSpace(ph.Get("Content-ID")), "<>")
+				if filename == "" && cid != "" {
+					filename = cid
+				}
 				if filename != "" {
 					out.Attachments = append(out.Attachments, client.SendAttachment{
-						Filename: filename,
-						Type:     ct,
-						Content:  base64.StdEncoding.EncodeToString(body),
+						Filename:    filename,
+						Type:        ct,
+						Content:     base64.StdEncoding.EncodeToString(body),
+						ContentID:   cid,
+						Disposition: "inline",
 					})
 				}
 			}

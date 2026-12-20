@@ -233,16 +233,23 @@ const attService = {
 		).first();
 		if (!table) return;
 
+		const emailCols = await c.env.db.prepare(`PRAGMA table_info('email')`).all();
+		const hasRawKey = (emailCols.results || []).some(col => col.name === 'raw_key');
+		const rawGuard = hasRawKey ? `AND NOT EXISTS (SELECT 1 FROM email e WHERE e.raw_key = q.key)` : '';
+		const claimRawGuard = hasRawKey ? `AND NOT EXISTS (SELECT 1 FROM email WHERE raw_key = ?)` : '';
+
 		const { results } = await c.env.db.prepare(`
 			SELECT q.key FROM object_delete_queue q
 			WHERE q.create_time <= datetime('now', '-7 days')
 			  AND (q.claim_time IS NULL OR q.claim_time <= datetime('now', '-1 hour'))
 			  AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.key = q.key)
+			  ${rawGuard}
 			ORDER BY q.create_time
 			LIMIT 100
 		`).all();
 
 		for (const row of results) {
+			const claimBindings = hasRawKey ? [row.key, row.key, row.key] : [row.key, row.key];
 			const claimed = await c.env.db.prepare(`
 				UPDATE object_delete_queue
 				SET claim_time = CURRENT_TIMESTAMP
@@ -250,8 +257,9 @@ const attService = {
 				  AND create_time <= datetime('now', '-7 days')
 				  AND (claim_time IS NULL OR claim_time <= datetime('now', '-1 hour'))
 				  AND NOT EXISTS (SELECT 1 FROM attachments WHERE key = ?)
+				  ${claimRawGuard}
 				RETURNING key
-			`).bind(row.key, row.key).first();
+			`).bind(...claimBindings).first();
 			if (!claimed) continue;
 
 			try {

@@ -3,6 +3,7 @@ package httpserver
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"log"
 	"net/http"
 
 	"github.com/arctan303/flaremail/bridge/internal/config"
@@ -63,9 +64,12 @@ func (s *Server) handleNotify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var payload struct {
-		UserID int64 `json:"userId"`
+		UserID  int64  `json:"userId"`
+		EmailID int64  `json:"emailId"`
+		Event   string `json:"event"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&payload)
+	log.Printf("[notify] user=%d email=%d event=%s", payload.UserID, payload.EmailID, payload.Event)
 	if s.syncer != nil {
 		s.syncer.NotifyUser(payload.UserID)
 	}

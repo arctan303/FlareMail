@@ -370,6 +370,40 @@ func Synthesize(msg *client.MessageDetail, attachments []AttachmentData) ([]byte
 	return buf.Bytes(), nil
 }
 
+// SynthesizeSkeleton builds a structurally identical MIME message using 0-byte
+// attachment placeholders so IMAP ENVELOPE / HEADER / BODYSTRUCTURE queries
+// never have to download attachment blobs from R2.
+func SynthesizeSkeleton(msg *client.MessageDetail) ([]byte, error) {
+	var placeholders []AttachmentData
+	if len(msg.Attachments) > 0 {
+		placeholders = make([]AttachmentData, len(msg.Attachments))
+		for i, meta := range msg.Attachments {
+			placeholders[i] = AttachmentData{Meta: meta, Data: nil}
+		}
+	}
+	return Synthesize(msg, placeholders)
+}
+
+// EstimateRFC822Size estimates the full RFC 5322 size from a skeleton message
+// plus the base64-encoded sizes of all attachments, without downloading blobs.
+func EstimateRFC822Size(msg *client.MessageDetail, skeletonLen int) int64 {
+	if msg != nil && msg.RawSize > 0 {
+		return msg.RawSize
+	}
+	total := int64(skeletonLen)
+	if msg != nil {
+		for _, att := range msg.Attachments {
+			if att.Size > 0 {
+				// Base64 expands 3 bytes -> 4 bytes plus ~2 bytes CRLF per 76 chars
+				b64Len := ((att.Size + 2) / 3) * 4
+				lines := (b64Len + 75) / 76
+				total += b64Len + lines*2
+			}
+		}
+	}
+	return total
+}
+
 func writeTextPart(mw *multipart.Writer, contentType, body string) error {
 	h := textproto.MIMEHeader{}
 	h.Set("Content-Type", contentType)

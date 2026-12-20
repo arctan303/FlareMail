@@ -983,6 +983,7 @@ const en = {
     schemaPatch327: 'Historical data structure patch',
     schemaPatch328: 'Domain lifecycle and mailbox migration',
     schemaPatch1201: 'Optional IMAP / SMTP Bridge configuration table',
+    schemaPatch1202: 'R2 raw email archival and Bridge incremental sync event table',
     sysBridgeTitle: 'IMAP / SMTP Bridge (Beta · Optional)',
     sysBridgeDesc: 'Pair FlareMail with an extra VPS or server so users can read, organize, and reply with original aliases directly in built-in mobile or desktop mail clients. Disabled by default with zero impact on serverless usage. This feature is currently in Beta — due to limited test devices and mail clients, please report any compatibility issues on GitHub.',
     sysBridgeUpgradeRequired: 'Upgrade the database to patch 1201 under Maintenance before configuring IMAP / SMTP Bridge.',

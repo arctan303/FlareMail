@@ -24,6 +24,7 @@ type activeUser struct {
 	listeners   map[int]Listener
 	nextRegID   int
 	syncRunning bool
+	syncPending bool
 }
 
 func (u *activeUser) anyToken() string {
@@ -179,11 +180,16 @@ func (c *Coordinator) Register(userKey string, userID int64, token string, accou
 }
 
 // SyncNow forces an immediate sync for userKey (with optional minGap throttle).
+// If a sync is already running for userKey, minGap == 0 coalesces one follow-up
+// pass so notifications arriving mid-sync are never dropped.
 func (c *Coordinator) SyncNow(ctx context.Context, userKey, token string, accountID *int64, minGap time.Duration) error {
 	c.mu.Lock()
 	u, ok := c.users[userKey]
 	if ok {
 		if u.syncRunning {
+			if minGap == 0 {
+				u.syncPending = true
+			}
 			c.mu.Unlock()
 			return nil
 		}
@@ -192,6 +198,7 @@ func (c *Coordinator) SyncNow(ctx context.Context, userKey, token string, accoun
 			return nil
 		}
 		u.syncRunning = true
+		u.syncPending = false
 		if token == "" {
 			token = u.anyToken()
 		}
@@ -205,25 +212,54 @@ func (c *Coordinator) SyncNow(ctx context.Context, userKey, token string, accoun
 		c.mu.Lock()
 		if cur, exists := c.users[userKey]; exists {
 			cur.syncRunning = false
+			cur.syncPending = false
 		}
 		c.mu.Unlock()
 		return nil
 	}
 
-	defer func() {
-		c.mu.Lock()
-		if cur, exists := c.users[userKey]; exists {
-			cur.syncRunning = false
-			cur.lastSyncAt = time.Now()
-		}
-		c.mu.Unlock()
-	}()
+	var runErr error
+	for {
+		runErr = c.syncOnce(ctx, userKey, token, accountID)
 
-	states, err := c.api.SyncAllStates(ctx, token, accountID)
+		c.mu.Lock()
+		cur, exists := c.users[userKey]
+		if !exists {
+			c.mu.Unlock()
+			return runErr
+		}
+		cur.lastSyncAt = time.Now()
+		if cur.syncPending && runErr == nil && ctx.Err() == nil {
+			cur.syncPending = false
+			if t := cur.anyToken(); t != "" {
+				token = t
+			}
+			c.mu.Unlock()
+			continue
+		}
+		cur.syncRunning = false
+		cur.syncPending = false
+		c.mu.Unlock()
+		return runErr
+	}
+}
+
+func (c *Coordinator) syncOnce(ctx context.Context, userKey, token string, accountID *int64) error {
+	sinceSeq := c.store.GetSyncSeq(userKey)
+	res, err := c.api.SyncStates(ctx, token, accountID, sinceSeq)
 	if err != nil {
 		return err
 	}
-	changed, missingIDs, err := c.store.ReplaceStates(userKey, states)
+	var changed bool
+	var missingIDs []int64
+	if res.Mode == "delta" {
+		changed, missingIDs, err = c.store.ApplyDelta(userKey, res.States, res.DeletedIDs, res.SyncSeq)
+	} else {
+		changed, missingIDs, err = c.store.ReplaceStates(userKey, res.States)
+		if err == nil && res.SyncSeq > 0 {
+			_ = c.store.SetSyncSeq(userKey, res.SyncSeq)
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -247,6 +283,9 @@ func (c *Coordinator) SyncNow(ctx context.Context, userKey, token string, accoun
 		changed = true
 	}
 
+	if changed || res.Mode == "full" {
+		log.Printf("[sync] mode=%s states=%d deleted=%d missing=%d seq=%d", res.Mode, len(res.States), len(res.DeletedIDs), len(missingIDs), res.SyncSeq)
+	}
 	if changed {
 		c.notifyListeners(userKey)
 	}
@@ -256,11 +295,20 @@ func (c *Coordinator) SyncNow(ctx context.Context, userKey, token string, accoun
 // SyncStatesFast fetches only the lightweight state snapshot so Login/Select
 // completes immediately, then kicks off background newest-first detail backfill.
 func (c *Coordinator) SyncStatesFast(ctx context.Context, userKey, token string, accountID *int64) error {
-	states, err := c.api.SyncAllStates(ctx, token, accountID)
+	sinceSeq := c.store.GetSyncSeq(userKey)
+	res, err := c.api.SyncStates(ctx, token, accountID, sinceSeq)
 	if err != nil {
 		return err
 	}
-	_, missingIDs, err := c.store.ReplaceStates(userKey, states)
+	var missingIDs []int64
+	if res.Mode == "delta" {
+		_, missingIDs, err = c.store.ApplyDelta(userKey, res.States, res.DeletedIDs, res.SyncSeq)
+	} else {
+		_, missingIDs, err = c.store.ReplaceStates(userKey, res.States)
+		if err == nil && res.SyncSeq > 0 {
+			_ = c.store.SetSyncSeq(userKey, res.SyncSeq)
+		}
+	}
 	if err != nil {
 		return err
 	}

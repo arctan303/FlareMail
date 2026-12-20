@@ -2,6 +2,7 @@ import { CAPABILITY_TABLES, CAPABILITY_TRIGGERS } from './capability-schema';
 import { CLI_TOKEN_TABLE, CLI_TOKEN_INDEX } from './cli-token-schema';
 import { DOMAIN_TRIGGERS } from './domain-schema';
 import { SCHEMA_PATCH_CATALOG } from './patch-catalog';
+import KvConst from '../const/kv-const';
 
 export const BRIDGE_CONFIG_TABLE_SQL = `
 	CREATE TABLE IF NOT EXISTS bridge_config (
@@ -12,6 +13,27 @@ export const BRIDGE_CONFIG_TABLE_SQL = `
 		notify_port INTEGER NOT NULL DEFAULT 443 CHECK (notify_port BETWEEN 1 AND 65535),
 		revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
 		update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	)
+`;
+
+export const EMAIL_SYNC_EVENT_TABLE_SQL = `
+	CREATE TABLE IF NOT EXISTS email_sync_event (
+		seq INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
+		email_id INTEGER NOT NULL,
+		action TEXT NOT NULL DEFAULT 'upsert' CHECK (action IN ('upsert', 'delete')),
+		create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	)
+`;
+
+export const EMAIL_SYNC_EVENT_INDEX_SQL = `
+	CREATE INDEX IF NOT EXISTS idx_email_sync_event_user_seq ON email_sync_event(user_id, seq)
+`;
+
+export const EMAIL_SYNC_META_TABLE_SQL = `
+	CREATE TABLE IF NOT EXISTS email_sync_meta (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		pruned_seq INTEGER NOT NULL DEFAULT 0 CHECK (pruned_seq >= 0)
 	)
 `;
 
@@ -164,6 +186,8 @@ export const CLEAN_EMAIL_TABLE_SQL = `
 		delivery_recipients TEXT NOT NULL DEFAULT '[]',
 		ingress_source TEXT NOT NULL DEFAULT '',
 		raw_headers TEXT NOT NULL DEFAULT '',
+		raw_key TEXT NOT NULL DEFAULT '',
+		raw_size INTEGER NOT NULL DEFAULT 0,
 		create_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
 		is_del INTEGER DEFAULT 0 NOT NULL
 	)
@@ -296,6 +320,8 @@ export async function intDB(c) {
 			)
 		`),
 		db.prepare(BRIDGE_CONFIG_TABLE_SQL),
+		db.prepare(EMAIL_SYNC_EVENT_TABLE_SQL),
+		db.prepare(EMAIL_SYNC_META_TABLE_SQL),
 		db.prepare(`
 			CREATE TABLE IF NOT EXISTS session_revocation (
 				session_hash TEXT NOT NULL PRIMARY KEY,
@@ -322,6 +348,7 @@ export async function intDB(c) {
 		db.prepare('CREATE INDEX IF NOT EXISTS idx_session_revocation_expires ON session_revocation(expires_at)'),
 		db.prepare('CREATE INDEX IF NOT EXISTS mail_delivery_provider ON mail_delivery_event(provider_id, occurred_at)'),
 		db.prepare(CLI_TOKEN_INDEX.replace('CREATE INDEX ', 'CREATE INDEX IF NOT EXISTS ')),
+		db.prepare(EMAIL_SYNC_EVENT_INDEX_SQL),
 		// Triggers
 		...Object.values(DOMAIN_TRIGGERS).map(sql => db.prepare(sql.replace('CREATE TRIGGER ', 'CREATE TRIGGER IF NOT EXISTS '))),
 		...Object.values(CAPABILITY_TRIGGERS).map(sql => db.prepare(sql.replace('CREATE TRIGGER ', 'CREATE TRIGGER IF NOT EXISTS '))),
@@ -338,6 +365,12 @@ export async function intDB(c) {
 		db.prepare(`INSERT OR IGNORE INTO mail_provider_config(id, provider) VALUES (1, 'resend')`),
 		db.prepare(`INSERT OR IGNORE INTO mail_delivery_config(id) VALUES (1)`),
 		db.prepare(`INSERT OR IGNORE INTO bridge_config(id) VALUES (1)`),
+		db.prepare(`INSERT OR IGNORE INTO email_sync_meta(id, pruned_seq) VALUES (1, 0)`),
 		...SCHEMA_PATCH_CATALOG.map(patch => db.prepare(`INSERT OR IGNORE INTO schema_migrations(version) VALUES (?)`).bind(patch.version)),
 	]);
+	if (c?.env?.kv) {
+		try {
+			await c.env.kv.delete(KvConst.BRIDGE_CONFIG);
+		} catch {}
+	}
 }

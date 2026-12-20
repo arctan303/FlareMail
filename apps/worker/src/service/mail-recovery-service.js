@@ -3,6 +3,7 @@ import { assertObjectDeleteQueue } from '../utils/delete-queue-utils';
 import managedDomainService from './managed-domain-service';
 import sanitizeEmailHtml from '../utils/html-sanitizer';
 import { isAdmin } from '../security/admin-identity';
+import bridgeService from './bridge-service';
 
 const activeUserSql = 'EXISTS (SELECT 1 FROM user u WHERE u.user_id=e.user_id AND u.is_del=0 AND u.status=0)';
 // A deleted alias keeps ownership, but is never silently restored with a message.
@@ -66,12 +67,25 @@ async function deleteWhere(c, where, bindings, expected) {
 	const eligible = `SELECT e.email_id FROM email e WHERE ${where}`;
 	const attachmentWhere = `email_id IN (${eligible}) AND EXISTS
 		(SELECT 1 FROM email e WHERE e.email_id=attachments.email_id AND e.account_id=attachments.account_id AND e.user_id=attachments.user_id)`;
-	const results = await applyBatch(c, [...guardStatements(c, where, bindings, expected),
+	const emailCols = await c.env.db.prepare(`PRAGMA table_info('email')`).all();
+	const hasRawKey = (emailCols.results || []).some(col => col.name === 'raw_key');
+	const statements = [
+		...guardStatements(c, where, bindings, expected),
 		c.env.db.prepare(`INSERT OR IGNORE INTO object_delete_queue(key) SELECT DISTINCT key FROM attachments WHERE ${attachmentWhere} AND key<>''`).bind(...bindings),
+	];
+	if (hasRawKey) {
+		statements.push(
+			c.env.db.prepare(`INSERT OR IGNORE INTO object_delete_queue(key) SELECT DISTINCT e.raw_key FROM email e WHERE ${where} AND e.raw_key<>''`).bind(...bindings)
+		);
+	}
+	statements.push(
 		c.env.db.prepare(`DELETE FROM attachments WHERE ${attachmentWhere}`).bind(...bindings),
 		c.env.db.prepare(`DELETE FROM star WHERE email_id IN (${eligible})`).bind(...bindings),
-		c.env.db.prepare(`DELETE FROM email AS e WHERE ${where} RETURNING email_id AS emailId`).bind(...bindings)]);
-	return { emailIds: results[5].results.map(row => row.emailId), deletedCount: expected };
+		c.env.db.prepare(`DELETE FROM email AS e WHERE ${where} RETURNING email_id AS emailId`).bind(...bindings)
+	);
+	const results = await applyBatch(c, statements);
+	const deletedRows = results[statements.length - 1].results || [];
+	return { emailIds: deletedRows.map(row => row.emailId), deletedCount: expected };
 }
 
 const mailRecoveryService = {
@@ -115,7 +129,9 @@ const mailRecoveryService = {
 		const bindings = [userId, ...ids];
 		const results = await applyBatch(c, [...guardStatements(c, where, bindings, ids.length),
 			c.env.db.prepare(`UPDATE email AS e SET is_del=0 WHERE ${where} RETURNING email_id AS emailId`).bind(...bindings)]);
-		return { emailIds: results[2].results.map(row => row.emailId), restoredCount: ids.length };
+		const restoredIds = results[2].results.map(row => row.emailId);
+		await bridgeService.recordChange(c, userId, restoredIds, 'upsert', 'restore');
+		return { emailIds: restoredIds, restoredCount: ids.length };
 	},
 
 	async purge(c, body, userId) {
@@ -126,7 +142,9 @@ const mailRecoveryService = {
 		const bindings = [userId, ...ids];
 		// Queue and metadata removal commit together. The existing delayed collector
 		// checks references across every user before removing a shared R2 object.
-		return deleteWhere(c, where, bindings, ids.length);
+		const res = await deleteWhere(c, where, bindings, ids.length);
+		await bridgeService.recordChange(c, userId, res.emailIds, 'delete', 'purge');
+		return res;
 	},
 
 	async previewEmpty(c, userId) {
@@ -154,7 +172,10 @@ const mailRecoveryService = {
 		const where = `${ownedTrashSql} AND (${items.map(() => '(e.email_id=? AND e.trash_revision=?)').join(' OR ')})`;
 		const bindings = [userId, ...items.flatMap(item => [item.id, item.trashRevision])];
 		const count = await c.env.db.prepare(`SELECT COUNT(*) AS n FROM email e WHERE ${where}`).bind(...bindings).first();
-		const result = count.n ? await deleteWhere(c, where, bindings, count.n) : { deletedCount: 0 };
+		const result = count.n ? await deleteWhere(c, where, bindings, count.n) : { deletedCount: 0, emailIds: [] };
+		if (result.emailIds?.length) {
+			await bridgeService.recordChange(c, userId, result.emailIds, 'delete', 'purge');
+		}
 		return { ...result, nextOffset: offset + items.length < receipt.items.length ? offset + snapshotBatch : null };
 	},
 
@@ -166,14 +187,25 @@ const mailRecoveryService = {
 		const emailIds = [];
 		let deletedCount = 0;
 		for (let batch = 0; batch < maxBatches; batch++) {
-			const rows = await c.env.db.prepare(`SELECT e.email_id AS id FROM email e WHERE ${expired} ORDER BY e.deleted_at,e.email_id LIMIT ?`).bind(batchSize).all();
+			const rows = await c.env.db.prepare(`SELECT e.email_id AS id, e.user_id AS userId FROM email e WHERE ${expired} ORDER BY e.deleted_at,e.email_id LIMIT ?`).bind(batchSize).all();
 			const ids = rows.results.map(row => row.id);
 			if (!ids.length) break;
+			const userByEmail = new Map(rows.results.map(row => [Number(row.id), Number(row.userId)]));
 			const where = `${expired} AND e.email_id IN (${ids.map(() => '?').join(',')})`;
 			try {
 				const deleted = await deleteWhere(c, where, ids, ids.length);
 				deletedCount += deleted.deletedCount;
 				emailIds.push(...deleted.emailIds);
+				const byUser = new Map();
+				for (const id of deleted.emailIds) {
+					const uid = userByEmail.get(Number(id));
+					if (!uid || uid <= 0) continue;
+					if (!byUser.has(uid)) byUser.set(uid, []);
+					byUser.get(uid).push(Number(id));
+				}
+				for (const [uid, userEmailIds] of byUser.entries()) {
+					await bridgeService.recordChange(c, uid, userEmailIds, 'delete', 'purge');
+				}
 				if (ids.length < batchSize) break;
 			} catch (error) {
 				if (error?.code === 409) return { emailIds, deletedCount, changed: true };

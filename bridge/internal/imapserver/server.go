@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -53,11 +54,17 @@ func NewServer(cfg *config.Config, api *client.Client, store *cache.Store, coord
 				api:         api,
 				store:       store,
 				syncer:      coord,
+				knownFlags:  make(map[imap.UID]flagState),
 				deletedUIDs: make(map[imap.UID]bool),
 				notifyCh:    make(chan struct{}, 1),
 			}, nil, nil
 		},
 	})
+}
+
+type flagState struct {
+	unread  bool
+	starred bool
 }
 
 type session struct {
@@ -77,6 +84,7 @@ type session struct {
 
 	selectedFolder string
 	knownUIDs      []imap.UID
+	knownFlags     map[imap.UID]flagState
 	deletedUIDs    map[imap.UID]bool
 	notifyCh       chan struct{}
 }
@@ -105,6 +113,7 @@ func (s *session) Close() error {
 	s.authed = false
 	s.selectedFolder = ""
 	s.knownUIDs = nil
+	s.knownFlags = make(map[imap.UID]flagState)
 	s.deletedUIDs = make(map[imap.UID]bool)
 	s.mu.Unlock()
 	if unreg != nil {
@@ -248,9 +257,12 @@ func (s *session) Select(mailbox string, _ *imap.SelectOptions) (*imap.SelectDat
 		return nil, err
 	}
 	uids := make([]imap.UID, len(msgs))
+	flagsMap := make(map[imap.UID]flagState, len(msgs))
 	var uidNext imap.UID = 1
 	for i, m := range msgs {
-		uids[i] = imap.UID(m.EmailID)
+		uid := imap.UID(m.EmailID)
+		uids[i] = uid
+		flagsMap[uid] = flagState{unread: m.Unread, starred: m.Starred}
 	}
 	if len(msgs) > 0 {
 		uidNext = imap.UID(msgs[len(msgs)-1].EmailID + 1)
@@ -258,6 +270,7 @@ func (s *session) Select(mailbox string, _ *imap.SelectOptions) (*imap.SelectDat
 	s.mu.Lock()
 	s.selectedFolder = folder
 	s.knownUIDs = uids
+	s.knownFlags = flagsMap
 	s.deletedUIDs = make(map[imap.UID]bool)
 	s.mu.Unlock()
 
@@ -274,6 +287,7 @@ func (s *session) Unselect() error {
 	s.mu.Lock()
 	s.selectedFolder = ""
 	s.knownUIDs = nil
+	s.knownFlags = make(map[imap.UID]flagState)
 	s.deletedUIDs = make(map[imap.UID]bool)
 	s.mu.Unlock()
 	return nil
@@ -422,9 +436,9 @@ func (s *session) reconcileUpdates(w *imapserver.UpdateWriter, allowExpunge bool
 		return err
 	}
 
-	present := make(map[imap.UID]struct{}, len(msgs))
+	present := make(map[imap.UID]cache.CachedMessage, len(msgs))
 	for _, m := range msgs {
-		present[imap.UID(m.EmailID)] = struct{}{}
+		present[imap.UID(m.EmailID)] = m
 	}
 
 	s.mu.Lock()
@@ -445,6 +459,7 @@ func (s *session) reconcileUpdates(w *imapserver.UpdateWriter, allowExpunge bool
 				kept = append(kept, uid)
 			} else {
 				delete(s.deletedUIDs, uid)
+				delete(s.knownFlags, uid)
 			}
 		}
 		s.knownUIDs = kept
@@ -460,9 +475,43 @@ func (s *session) reconcileUpdates(w *imapserver.UpdateWriter, allowExpunge bool
 		if _, ok := knownSet[uid]; !ok {
 			s.knownUIDs = append(s.knownUIDs, uid)
 			knownSet[uid] = struct{}{}
+			s.knownFlags[uid] = flagState{unread: m.Unread, starred: m.Starred}
 		}
 	}
 	newLen := len(s.knownUIDs)
+
+	type flagUpdate struct {
+		seqNum uint32
+		uid    imap.UID
+		flags  []imap.Flag
+	}
+	var flagUpdates []flagUpdate
+	for idx, uid := range s.knownUIDs {
+		m, ok := present[uid]
+		if !ok {
+			continue
+		}
+		cur := flagState{unread: m.Unread, starred: m.Starred}
+		prev, hasPrev := s.knownFlags[uid]
+		if hasPrev && prev != cur {
+			s.knownFlags[uid] = cur
+			var f []imap.Flag
+			if !m.Unread {
+				f = append(f, imap.FlagSeen)
+			}
+			if m.Starred {
+				f = append(f, imap.FlagFlagged)
+			}
+			if s.deletedUIDs[uid] {
+				f = append(f, imap.FlagDeleted)
+			}
+			flagUpdates = append(flagUpdates, flagUpdate{
+				seqNum: uint32(idx + 1),
+				uid:    uid,
+				flags:  f,
+			})
+		}
+	}
 	s.mu.Unlock()
 
 	for _, seq := range expungedSeqs {
@@ -472,6 +521,11 @@ func (s *session) reconcileUpdates(w *imapserver.UpdateWriter, allowExpunge bool
 	}
 	if newLen > prevLen {
 		if err := w.WriteNumMessages(uint32(newLen)); err != nil {
+			return err
+		}
+	}
+	for _, fu := range flagUpdates {
+		if err := w.WriteMessageFlags(fu.seqNum, fu.uid, fu.flags); err != nil {
 			return err
 		}
 	}
@@ -515,35 +569,60 @@ func matchNumSet(numSet imap.NumSet, seqNum uint32, uid imap.UID) bool {
 	}
 }
 
-func fetchNeedsAttachments(options *imap.FetchOptions) bool {
-	if options.BodyStructure != nil || options.RFC822Size {
+func fetchNeedsFullMIME(options *imap.FetchOptions, hasRaw bool) bool {
+	// For R2-archived raw EMLs, BODYSTRUCTURE must be extracted from the real raw
+	// MIME tree so subsequent BODY[part] requests match exact part numbers.
+	// For non-raw messages, SynthesizeSkeleton matches Synthesize identically.
+	if hasRaw && options.BodyStructure != nil {
 		return true
 	}
 	for _, sec := range options.BodySection {
-		if sec.Specifier != imap.PartSpecifierHeader {
+		if sec.Specifier != imap.PartSpecifierHeader || len(sec.Part) > 0 {
 			return true
 		}
 	}
 	return false
 }
 
-func (s *session) ensureRawMIME(ctx context.Context, userKey, token string, msg cache.CachedMessage, includeAttachments bool) ([]byte, error) {
+func (s *session) ensureRawMIME(ctx context.Context, userKey, token string, msg cache.CachedMessage, needFull bool) ([]byte, int64, error) {
 	if raw, ok, err := s.store.GetRawMIME(userKey, msg.EmailID); err == nil && ok {
-		return raw, nil
+		return raw, int64(len(raw)), nil
 	}
 	detail := msg.Detail
 	if detail == nil {
 		details, err := s.api.GetMessagesBatch(ctx, token, []int64{msg.EmailID})
 		if err != nil || len(details) == 0 {
-			return nil, fmt.Errorf("failed to load message %d detail: %w", msg.EmailID, err)
+			return nil, 0, fmt.Errorf("failed to load message %d detail: %w", msg.EmailID, err)
 		}
 		_ = s.store.PutDetails(userKey, details)
 		detail = &details[0]
 	}
 
-	if !includeAttachments {
-		// Fast path for ENVELOPE / HEADER-only FETCH: zero R2 attachment downloads.
-		return mimeutil.Synthesize(detail, nil)
+	if !needFull {
+		// Fast path for ENVELOPE / HEADER / BODYSTRUCTURE / RFC822.SIZE:
+		// zero R2 attachment or raw EML downloads.
+		skel, err := mimeutil.SynthesizeSkeleton(detail)
+		if err != nil {
+			return nil, 0, err
+		}
+		estSize := msg.RawSize
+		if estSize <= 0 {
+			estSize = mimeutil.EstimateRFC822Size(detail, len(skel))
+		}
+		return skel, estSize, nil
+	}
+
+	// Prefer lossless original .eml from R2 when archived on the server.
+	if msg.HasRaw || detail.HasRaw {
+		raw, err := s.api.DownloadRawEmail(ctx, token, msg.EmailID)
+		if err == nil && len(raw) > 0 {
+			log.Printf("[imap] raw EML hit email=%d bytes=%d", msg.EmailID, len(raw))
+			_ = s.store.PutRawMIME(userKey, msg.EmailID, raw)
+			return raw, int64(len(raw)), nil
+		}
+		if err != nil && !errors.Is(err, client.ErrNotFound) {
+			log.Printf("[imap] raw EML download failed (email=%d), falling back to synthesize: %v", msg.EmailID, err)
+		}
 	}
 
 	var atts []mimeutil.AttachmentData
@@ -562,13 +641,13 @@ func (s *session) ensureRawMIME(ctx context.Context, userKey, token string, msg 
 	}
 	raw, err := mimeutil.Synthesize(detail, atts)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	// Only cache synthesized MIME when every attachment was retrieved intact.
 	if allAttachmentsOK {
 		_ = s.store.PutRawMIME(userKey, msg.EmailID, raw)
 	}
-	return raw, nil
+	return raw, int64(len(raw)), nil
 }
 
 func (s *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *imap.FetchOptions) error {
@@ -585,7 +664,6 @@ func (s *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 	defer cancel()
 
 	needMIME := options.Envelope || options.BodyStructure != nil || options.RFC822Size || len(options.BodySection) > 0
-	includeAttachments := fetchNeedsAttachments(options)
 
 	// Pre-batch all missing details for matched messages (newest first) in chunks
 	// of 25 instead of N+1 single-message fetches.
@@ -633,8 +711,10 @@ func (s *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 		}
 
 		var raw []byte
+		var rfc822Size int64
 		if needMIME {
-			raw, err = s.ensureRawMIME(ctx, userKey, token, msg, includeAttachments)
+			needFull := fetchNeedsFullMIME(options, msg.HasRaw || (msg.Detail != nil && msg.Detail.HasRaw))
+			raw, rfc822Size, err = s.ensureRawMIME(ctx, userKey, token, msg, needFull)
 			if err != nil {
 				return err
 			}
@@ -651,7 +731,7 @@ func (s *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 			fw.WriteInternalDate(mimeutil.ParseTime(msg.CreateAt))
 		}
 		if options.RFC822Size {
-			fw.WriteRFC822Size(int64(len(raw)))
+			fw.WriteRFC822Size(rfc822Size)
 		}
 		if options.Envelope {
 			if h, err := textproto.ReadHeader(bufio.NewReader(bytes.NewReader(raw))); err == nil {
@@ -678,6 +758,9 @@ func (s *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 			unread := false
 			if err := s.api.UpdateFlags(ctx, token, msg.EmailID, &unread, nil); err == nil {
 				_ = s.store.UpdateLocalFlags(userKey, msg.EmailID, &unread, nil)
+				s.mu.Lock()
+				s.knownFlags[uid] = flagState{unread: false, starred: msg.Starred}
+				s.mu.Unlock()
 			}
 		}
 	}
@@ -765,6 +848,7 @@ func (s *session) Store(w *imapserver.FetchWriter, numSet imap.NumSet, flags *im
 		}
 		s.mu.Lock()
 		s.deletedUIDs[uid] = newDeleted
+		s.knownFlags[uid] = flagState{unread: msg.Unread, starred: msg.Starred}
 		s.mu.Unlock()
 
 		if !flags.Silent {
@@ -783,6 +867,7 @@ func (s *session) removeKnownUID(uid imap.UID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.deletedUIDs, uid)
+	delete(s.knownFlags, uid)
 	for i, existing := range s.knownUIDs {
 		if existing == uid {
 			s.knownUIDs = append(s.knownUIDs[:i], s.knownUIDs[i+1:]...)

@@ -219,6 +219,7 @@ const BRIDGE_SCOPE_RULES = [
 	['POST', /^\/bridge\/messages\/batch$/, 'mail:read'],
 	['GET', /^\/bridge\/lookup-message-id$/, 'mail:read'],
 	['GET', /^\/bridge\/attachments\/.+$/, 'mail:read'],
+	['GET', /^\/bridge\/emails\/[^/]+\/raw$/, 'mail:read'],
 	['PUT', /^\/bridge\/emails\/[^/]+\/flags$/, 'mail:modify'],
 	['POST', /^\/bridge\/emails\/[^/]+\/trash$/, 'mail:modify'],
 	['POST', /^\/bridge\/emails\/[^/]+\/restore$/, 'mail:modify'],

@@ -25,6 +25,7 @@ import managedDomainService from './managed-domain-service';
 import { sendPayloadHash } from '../utils/mail-recipients';
 import mailDeliveryService from './mail-delivery-service';
 import { savedAttachmentService, splitSavedAttachments } from './saved-attachment-service';
+import bridgeService from './bridge-service';
 
 const emailService = {
 	...emailSendService,
@@ -256,6 +257,7 @@ const emailService = {
 		else if(action==='unstar') statements=chunks.map(chunk=>c.env.db.prepare(`DELETE FROM star WHERE user_id=? AND email_id IN (${chunk.map(()=>'?').join(',')})`).bind(userId,...chunk));
 		else {statements=[];for(let i=0;i<ids.length;i+=45){const chunk=ids.slice(i,i+45);statements.push(c.env.db.prepare(`INSERT OR IGNORE INTO star(user_id,email_id) VALUES ${chunk.map(()=>'(?,?)').join(',')}`).bind(...chunk.flatMap(id=>[userId,id])));}}
 		await c.env.db.batch(statements);
+		await bridgeService.recordChange(c, userId, ids, 'upsert', action === 'delete' ? 'trash' : 'flag_change');
 		return {emailIds:ids,updatedCount:ids.length};
 	},
 
@@ -263,7 +265,7 @@ const emailService = {
 		const boundary=Number(readThroughEmailId); if(!Number.isSafeInteger(boundary)||boundary<=0) throw new BizError('Invalid read boundary.',400);
 		const metadata=await this.loadConversationMetadata(c,userId); const component=findConversation(metadata,Number(emailId),{...conversationLimits,maxMessages:10000});
 		if(!component.emailIds.length) throw new BizError('Email not found.',404); const metadataById=new Map(metadata.map(row=>[row.emailId,row])); const ids=component.emailIds.filter(id=>metadataById.get(id)?.type===emailConst.type.RECEIVE);
-		const bounded=ids.filter(id=>id<=boundary); if(bounded.length){const statements=[];for(let i=0;i<bounded.length;i+=90){const chunk=bounded.slice(i,i+90);statements.push(c.env.db.prepare(`UPDATE email SET unread=1 WHERE user_id=? AND email_id IN (${chunk.map(()=>'?').join(',')})`).bind(userId,...chunk));}await c.env.db.batch(statements);}
+		const bounded=ids.filter(id=>id<=boundary); if(bounded.length){const statements=[];for(let i=0;i<bounded.length;i+=90){const chunk=bounded.slice(i,i+90);statements.push(c.env.db.prepare(`UPDATE email SET unread=1 WHERE user_id=? AND email_id IN (${chunk.map(()=>'?').join(',')})`).bind(userId,...chunk));}await c.env.db.batch(statements);await bridgeService.recordChange(c,userId,bounded,'upsert','flag_change');}
 		return {emailIds:bounded,updatedCount:bounded.length};
 	},
 
@@ -275,6 +277,7 @@ const emailService = {
 				eq(email.userId, userId),
 				inArray(email.emailId, emailIdList)))
 			.run();
+		await bridgeService.recordChange(c, userId, emailIdList, 'upsert', 'trash');
 	},
 
 	async receive(c, params, cidAttList) {
@@ -517,6 +520,7 @@ const emailService = {
 			try { await mailDeliveryService.reconcile(c, emailResult.emailId); }
 			catch (error) { console.warn('Accepted mail delivery reconciliation deferred', error?.name || 'unknown error'); }
 			await emailSendService.incrementDaySendStat(c, allRecipients.length);
+			await bridgeService.recordChange(c, userId, emailResult.emailId, 'upsert', 'sent');
 			return [emailResult];
 		} catch (error) {
 			const committed = providerAccepted || providerOutcomeUnknown || localCommitted;
@@ -810,6 +814,7 @@ const emailService = {
 		await orm(c).update(email).set({ unread: emailConst.unread.READ }).where(
 			and(eq(email.userId, userId), inArray(email.emailId, ids))
 		).run();
+		await bridgeService.recordChange(c, userId, ids, 'upsert', 'flag_change');
 	},
 
 	parseEmailIds(value) {
@@ -830,6 +835,7 @@ const emailService = {
 				inArray(email.emailId, emailIdList)
 			)
 		).run();
+		await bridgeService.recordChange(c, userId, emailIdList, 'upsert', 'flag_change');
 	},
 
 	async starList(c, params, userId) {
@@ -1026,8 +1032,30 @@ const emailService = {
 	async allDelete(c, params) {
 		const { emailIds } = params;
 		const emailIdList = this.parseEmailIds(emailIds);
+		const placeholders = emailIdList.map(() => '?').join(',');
+		const [emailCols, queueTable, targetRows] = await Promise.all([
+			c.env.db.prepare(`PRAGMA table_info('email')`).all(),
+			c.env.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'object_delete_queue'`).first(),
+			c.env.db.prepare(`SELECT email_id AS emailId, user_id AS userId FROM email WHERE email_id IN (${placeholders})`).bind(...emailIdList).all(),
+		]);
+		const hasRawKey = (emailCols.results || []).some(col => col.name === 'raw_key');
+		if (hasRawKey && queueTable) {
+			await c.env.db.prepare(
+				`INSERT OR IGNORE INTO object_delete_queue(key) SELECT DISTINCT raw_key FROM email WHERE email_id IN (${placeholders}) AND raw_key <> ''`
+			).bind(...emailIdList).run();
+		}
 		await orm(c).delete(email).where(inArray(email.emailId, emailIdList)).run();
 		await attService.deleteAttByEmailIds(c, emailIdList);
+		const byUser = new Map();
+		for (const row of (targetRows.results || [])) {
+			const uid = Number(row.userId);
+			if (uid <= 0) continue;
+			if (!byUser.has(uid)) byUser.set(uid, []);
+			byUser.get(uid).push(Number(row.emailId));
+		}
+		for (const [uid, ids] of byUser.entries()) {
+			await bridgeService.recordChange(c, uid, ids, 'delete', 'purge');
+		}
 	},
 
 	async unReadCount(c, userId) {
@@ -1087,8 +1115,18 @@ const emailService = {
 		const emailIds = (rows.results || []).map(row => row.emailId);
 		if (emailIds.length === 0) return { deletedCount: 0 };
 
+		const [emailCols, queueTable] = await Promise.all([
+			c.env.db.prepare(`PRAGMA table_info('email')`).all(),
+			c.env.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'object_delete_queue'`).first(),
+		]);
+		if ((emailCols.results || []).some(col => col.name === 'raw_key') && queueTable) {
+			await c.env.db.prepare(
+				`INSERT OR IGNORE INTO object_delete_queue(key) SELECT DISTINCT raw_key FROM email WHERE ${selectCondition} AND raw_key <> ''`
+			).bind(...selectBindings).run();
+		}
 		await orm(c).delete(email).where(deleteCondition).run();
 		await attService.deleteAttByEmailIds(c, emailIds);
+		await bridgeService.recordChange(c, userId, emailIds, 'delete', 'purge');
 		return { deletedCount: emailIds.length };
 	},
 
@@ -1097,15 +1135,38 @@ const emailService = {
 		if (!Number.isSafeInteger(id) || id <= 0) {
 			throw new BizError('Invalid email ID.', 400);
 		}
+		const emailCols = await c.env.db.prepare(`PRAGMA table_info('email')`).all();
+		const hasRawKey = (emailCols.results || []).some(col => col.name === 'raw_key');
+		const rawSelect = hasRawKey ? ', raw_key AS rawKey' : ", '' AS rawKey";
 		const row = await c.env.db.prepare(`
 			SELECT email_id AS emailId, send_email AS sendEmail, name, to_email AS toEmail,
 				to_name AS toName, subject, text, content, cc, recipient, in_reply_to AS inReplyTo,
 				relation, message_id AS messageId, raw_headers AS rawHeaders, create_time AS createTime
+				${rawSelect}
 			FROM email
 			WHERE email_id = ? AND user_id = ? AND is_del = 0 AND status <> 6
 		`).bind(id, userId).first();
 		if (!row) {
 			throw new BizError('Message not found.', 404);
+		}
+		if (row.rawKey && c?.env?.r2) {
+			try {
+				const obj = await c.env.r2.get(row.rawKey);
+				if (obj) {
+					const rawText = await obj.text();
+					const safeHeaders = String(row.rawHeaders || '').trim();
+					const splitIdx = rawText.search(/\r?\n\r?\n/);
+					const fallbackHeaders = splitIdx > -1 ? rawText.slice(0, splitIdx) : '';
+					return {
+						emailId: row.emailId,
+						headers: safeHeaders || fallbackHeaders,
+						eml: rawText,
+						original: true,
+					};
+				}
+			} catch (rawErr) {
+				console.warn('Failed to read archived raw EML from R2', rawErr?.message || rawErr?.name || 'unknown error');
+			}
 		}
 		const sanitizeHeader = value => String(value ?? '').replace(/[\r\n]+/g, ' ').trim();
 		let headers = String(row.rawHeaders || '').trim();

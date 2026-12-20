@@ -9,7 +9,8 @@ const KvConst = {
 	OAUTH_STATE: 'oauth:state:',
 	ADMIN_CONFIRMATION: 'auth:admin-settings:v1:',
 	RECENT_AUTH: 'auth:recent:v1:',
-	USER_LOCALE: 'user:locale:v1:'
+	USER_LOCALE: 'user:locale:v1:',
+	BRIDGE_CONFIG: 'bridge:config:v1'
 }
 
 export default KvConst;

@@ -215,12 +215,27 @@ const userService = {
 		await Promise.all(userIds.map(userId => sessionService.revokeAll(c, userId)));
 		await assertObjectDeleteQueue(c);
 		const placeholders = userIds.map(() => '?').join(',');
-		const tokenStatements = await cliTokenService.revokeAllStatements(c, userIds);
-		await c.env.db.batch([
+		const [tokenStatements, emailCols, syncEventTable] = await Promise.all([
+			cliTokenService.revokeAllStatements(c, userIds),
+			c.env.db.prepare(`PRAGMA table_info('email')`).all(),
+			c.env.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'email_sync_event'`).first(),
+		]);
+		const hasRawKey = (emailCols.results || []).some(col => col.name === 'raw_key');
+		const statements = [
 			c.env.db.prepare(`
 				INSERT OR REPLACE INTO object_delete_queue(key)
 				SELECT DISTINCT key FROM attachments WHERE user_id IN (${placeholders})
 			`).bind(...userIds),
+		];
+		if (hasRawKey) {
+			statements.push(
+				c.env.db.prepare(`
+					INSERT OR IGNORE INTO object_delete_queue(key)
+					SELECT DISTINCT raw_key FROM email WHERE user_id IN (${placeholders}) AND raw_key <> ''
+				`).bind(...userIds)
+			);
+		}
+		statements.push(
 			c.env.db.prepare(`DELETE FROM attachments WHERE user_id IN (${placeholders})`).bind(...userIds),
 			c.env.db.prepare(`DELETE FROM star WHERE user_id IN (${placeholders})`).bind(...userIds),
 			c.env.db.prepare(`
@@ -228,11 +243,19 @@ const userService = {
 				WHERE email_id IN (SELECT email_id FROM email WHERE user_id IN (${placeholders}))
 			`).bind(...userIds),
 			c.env.db.prepare(`DELETE FROM send_request WHERE user_id IN (${placeholders})`).bind(...userIds),
+		);
+		if (syncEventTable) {
+			statements.push(
+				c.env.db.prepare(`DELETE FROM email_sync_event WHERE user_id IN (${placeholders})`).bind(...userIds)
+			);
+		}
+		statements.push(
 			c.env.db.prepare(`DELETE FROM email WHERE user_id IN (${placeholders})`).bind(...userIds),
 			c.env.db.prepare(`DELETE FROM account WHERE user_id IN (${placeholders})`).bind(...userIds),
 			...tokenStatements,
 			c.env.db.prepare(`DELETE FROM user WHERE user_id IN (${placeholders})`).bind(...userIds),
-		]);
+		);
+		await c.env.db.batch(statements);
 	},
 
 	async list(c, params) {

@@ -19,6 +19,8 @@ const APPLICATION_TABLES = [
 	'attachments',
 	'contact',
 	'email',
+	'email_sync_event',
+	'email_sync_meta',
 	'object_delete_queue',
 	'mail_provider_config',
 	'runtime_config',
@@ -36,6 +38,7 @@ const USER_OWNED_TABLES = [
 	'attachments',
 	'contact',
 	'email',
+	'email_sync_event',
 	'object_delete_queue',
 	'send_request',
 	'star',
@@ -50,6 +53,8 @@ const BOOTSTRAP_SCHEMA_TABLES = [
 	'attachments',
 	'contact',
 	'email',
+	'email_sync_event',
+	'email_sync_meta',
 	'installation_guard',
 	'installation_state',
 	'managed_domain',
@@ -168,7 +173,7 @@ const dbInit = {
 		}
 		try {
 			const preflight = await migrations.preflightUpgrade(c);
-			const compatible = preflight.status === 'upgrade-1200-to-1201';
+			const compatible = preflight.status === 'upgrade-120x-to-latest';
 			return { current: false, compatible, upgradeSupported: true };
 		} catch (error) {
 			if (this.requiresManualRecovery(error)) {
