@@ -18,7 +18,7 @@
   <a href="README-en.md">English</a> ·
   <a href="https://flaremail.arcinks.com/en">Website</a> ·
   <a href="https://flaremail.arcinks.com/inbox">Live Demo</a> ·
-  <a href="https://flaremail.arcinks.com/docs/en/introduction">Documentation</a> ·
+  <a href="https://flaremail.arcinks.com/en/docs/introduction">Documentation</a> ·
   <a href="https://github.com/arctan303/FlareMail/releases">Releases</a>
 </p>
 
@@ -48,20 +48,20 @@ Bring your **Cloudflare account, GitHub account, and a domain on Cloudflare DNS*
 2. **Finish web setup**: Open your deployed URL to create your admin mailbox and domain.
 3. **Connect delivery**: Enable Cloudflare Email Routing for inbound mail and Resend (or Cloudflare Email Sending) for outbound mail, then test with an external mailbox.
 
-Cloudflare’s free plan and Resend’s free tier cover daily personal use, with R2 storage completely optional. See the [deployment guide](https://flaremail.arcinks.com/docs/en/deployment) and [costs & preparation](https://flaremail.arcinks.com/docs/en/costs).
+Cloudflare’s free plan and Resend’s free tier cover daily personal use, with R2 storage completely optional. See the [deployment guide](https://flaremail.arcinks.com/en/docs/deployment) and [costs & preparation](https://flaremail.arcinks.com/en/docs/costs).
 
 ## Documentation
 
-Browse the full **[FlareMail Online Documentation](https://flaremail.arcinks.com/docs/en/introduction)**:
+Browse the full **[FlareMail Online Documentation](https://flaremail.arcinks.com/en/docs/introduction)**:
 
 | Topic | Guides |
 | --- | --- |
-| Start here | [Meet FlareMail](https://flaremail.arcinks.com/docs/en/introduction) · [Online experience](https://flaremail.arcinks.com/docs/en/experience) · [Costs & preparation](https://flaremail.arcinks.com/docs/en/costs) · [Deploy your mailbox](https://flaremail.arcinks.com/docs/en/deployment) |
-| Use cases | [Your personal domain mailbox](https://flaremail.arcinks.com/docs/en/personal-mailbox) · [A mailbox for your assistant](https://flaremail.arcinks.com/docs/en/assistant-mailbox) |
-| Configuration | [Receiving setup](https://flaremail.arcinks.com/docs/en/receiving) · [Sending setup](https://flaremail.arcinks.com/docs/en/sending) · [Configuration & storage](https://flaremail.arcinks.com/docs/en/configuration) · [Administrator setup](https://flaremail.arcinks.com/docs/en/administration) |
-| Usage & integrations | [Everyday use](https://flaremail.arcinks.com/docs/en/usage) · [CLI / Agent](https://flaremail.arcinks.com/docs/en/cli) |
-| Maintenance & help | [Updates & recovery](https://flaremail.arcinks.com/docs/en/updates) · [FAQ](https://flaremail.arcinks.com/docs/en/faq) · [Open source & licenses](https://flaremail.arcinks.com/docs/en/licenses) |
-| Development | [Local development](https://flaremail.arcinks.com/docs/en/getting-started) |
+| Start here | [Meet FlareMail](https://flaremail.arcinks.com/en/docs/introduction) · [Online experience](https://flaremail.arcinks.com/en/docs/experience) · [Costs & preparation](https://flaremail.arcinks.com/en/docs/costs) · [Deploy your mailbox](https://flaremail.arcinks.com/en/docs/deployment) |
+| Use cases | [Your personal domain mailbox](https://flaremail.arcinks.com/en/docs/personal-mailbox) · [A mailbox for your assistant](https://flaremail.arcinks.com/en/docs/assistant-mailbox) |
+| Configuration | [Receiving setup](https://flaremail.arcinks.com/en/docs/receiving) · [Sending setup](https://flaremail.arcinks.com/en/docs/sending) · [Configuration & storage](https://flaremail.arcinks.com/en/docs/configuration) · [Administrator setup](https://flaremail.arcinks.com/en/docs/administration) |
+| Usage & integrations | [Everyday use](https://flaremail.arcinks.com/en/docs/usage) · [CLI / Agent](https://flaremail.arcinks.com/en/docs/cli) |
+| Maintenance & help | [Updates & recovery](https://flaremail.arcinks.com/en/docs/updates) · [FAQ](https://flaremail.arcinks.com/en/docs/faq) · [Open source & licenses](https://flaremail.arcinks.com/en/docs/licenses) |
+| Development | [Local development](https://flaremail.arcinks.com/en/docs/getting-started) |
 
 ## Local development
 
@@ -75,7 +75,7 @@ npx --yes pnpm@10.34.5 dev
 - `apps/web`: Vue 3, Vite, and Element Plus frontend.
 - `apps/worker`: Cloudflare Workers, Hono backend, and database migrations.
 
-See [local development](https://flaremail.arcinks.com/docs/en/getting-started) for local inbound simulation and setup details. Run tests and build before submitting changes:
+See [local development](https://flaremail.arcinks.com/en/docs/getting-started) for local inbound simulation and setup details. Run tests and build before submitting changes:
 
 ```sh
 npx --yes pnpm@10.34.5 test:web

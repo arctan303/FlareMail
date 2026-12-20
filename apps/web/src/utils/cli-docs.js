@@ -18,7 +18,7 @@ export function cliDocsUrl(instance, lang = 'en') {
   const origin = normalizeInstanceOrigin(instance);
   const host = origin ? new URL(origin).hostname : '';
   const local = ['127.0.0.1', 'localhost', '[::1]'].includes(host);
-  const url = new URL('/docs/' + (lang === 'zh' ? 'zh' : 'en') + '/cli', local ? 'http://127.0.0.1:4174' : CLI_DOCS_SITE);
+  const url = new URL(lang === 'zh' ? '/docs/cli' : '/en/docs/cli', local ? 'http://127.0.0.1:4174' : CLI_DOCS_SITE);
   if (origin) url.searchParams.set('instance', origin);
   return url.href;
 }

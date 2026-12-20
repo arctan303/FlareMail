@@ -19,7 +19,7 @@
   <a href="README-en.md">English</a> ·
   <a href="https://flaremail.arcinks.com/">官网</a> ·
   <a href="https://flaremail.arcinks.com/inbox">在线体验</a> ·
-  <a href="https://flaremail.arcinks.com/docs/zh/introduction">使用文档</a> ·
+  <a href="https://flaremail.arcinks.com/docs/introduction">使用文档</a> ·
   <a href="https://github.com/arctan303/FlareMail/releases">Releases</a>
 </p>
 
@@ -49,20 +49,20 @@ FlareMail 是面向个人的开源域名邮箱，网页、API、MCP 与邮件处
 2. **向导初始化**：打开部署后的地址，创建管理员邮箱与域名。
 3. **接通收发**：配置 Cloudflare Email Routing 收信路由与 Resend（或 Cloudflare Email Sending）发信服务，再用外部邮箱互发一封测试信即可开始使用。
 
-Cloudflare 免费计划与 Resend 免费额度即可覆盖个人日常使用，R2 对象存储按需开启。详细步骤见[部署指南](https://flaremail.arcinks.com/docs/zh/deployment)与[费用与准备](https://flaremail.arcinks.com/docs/zh/costs)。
+Cloudflare 免费计划与 Resend 免费额度即可覆盖个人日常使用，R2 对象存储按需开启。详细步骤见[部署指南](https://flaremail.arcinks.com/docs/deployment)与[费用与准备](https://flaremail.arcinks.com/docs/costs)。
 
 ## 使用文档
 
-完整文档请访问 **[FlareMail 在线文档](https://flaremail.arcinks.com/docs/zh/introduction)**：
+完整文档请访问 **[FlareMail 在线文档](https://flaremail.arcinks.com/docs/introduction)**：
 
 | 主题 | 文档 |
 | --- | --- |
-| 开始使用 | [认识 FlareMail](https://flaremail.arcinks.com/docs/zh/introduction) · [在线体验](https://flaremail.arcinks.com/docs/zh/experience) · [费用与准备](https://flaremail.arcinks.com/docs/zh/costs) · [部署邮箱](https://flaremail.arcinks.com/docs/zh/deployment) |
-| 使用场景 | [个人域名邮箱](https://flaremail.arcinks.com/docs/zh/personal-mailbox) · [给助手一个邮箱](https://flaremail.arcinks.com/docs/zh/assistant-mailbox) |
-| 配置 | [收信配置](https://flaremail.arcinks.com/docs/zh/receiving) · [发信配置](https://flaremail.arcinks.com/docs/zh/sending) · [配置与存储](https://flaremail.arcinks.com/docs/zh/configuration) · [管理员配置](https://flaremail.arcinks.com/docs/zh/administration) |
-| 使用与集成 | [日常使用](https://flaremail.arcinks.com/docs/zh/usage) · [CLI / Agent](https://flaremail.arcinks.com/docs/zh/cli) |
-| 维护与帮助 | [更新与恢复](https://flaremail.arcinks.com/docs/zh/updates) · [常见问题](https://flaremail.arcinks.com/docs/zh/faq) · [开源与许可](https://flaremail.arcinks.com/docs/zh/licenses) |
-| 开发 | [本地开发](https://flaremail.arcinks.com/docs/zh/getting-started) |
+| 开始使用 | [认识 FlareMail](https://flaremail.arcinks.com/docs/introduction) · [在线体验](https://flaremail.arcinks.com/docs/experience) · [费用与准备](https://flaremail.arcinks.com/docs/costs) · [部署邮箱](https://flaremail.arcinks.com/docs/deployment) |
+| 使用场景 | [个人域名邮箱](https://flaremail.arcinks.com/docs/personal-mailbox) · [给助手一个邮箱](https://flaremail.arcinks.com/docs/assistant-mailbox) |
+| 配置 | [收信配置](https://flaremail.arcinks.com/docs/receiving) · [发信配置](https://flaremail.arcinks.com/docs/sending) · [配置与存储](https://flaremail.arcinks.com/docs/configuration) · [管理员配置](https://flaremail.arcinks.com/docs/administration) |
+| 使用与集成 | [日常使用](https://flaremail.arcinks.com/docs/usage) · [CLI / Agent](https://flaremail.arcinks.com/docs/cli) |
+| 维护与帮助 | [更新与恢复](https://flaremail.arcinks.com/docs/updates) · [常见问题](https://flaremail.arcinks.com/docs/faq) · [开源与许可](https://flaremail.arcinks.com/docs/licenses) |
+| 开发 | [本地开发](https://flaremail.arcinks.com/docs/getting-started) |
 
 ## 本地开发
 
@@ -76,7 +76,7 @@ npx --yes pnpm@10.34.5 dev
 - `apps/web`：Vue 3、Vite 与 Element Plus 前端。
 - `apps/worker`：Cloudflare Workers、Hono 后端与数据库迁移。
 
-详细本地运行与模拟收信见[本地开发文档](https://flaremail.arcinks.com/docs/zh/getting-started)。提交代码前请运行测试与构建：
+详细本地运行与模拟收信见[本地开发文档](https://flaremail.arcinks.com/docs/getting-started)。提交代码前请运行测试与构建：
 
 ```sh
 npx --yes pnpm@10.34.5 test:web
