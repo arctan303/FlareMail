@@ -3,8 +3,8 @@
 </h1>
 
 <p align="center">
-  <strong>A personal domain mailbox, without a VPS</strong><br />
-  Run in your own Cloudflare account, with CLI and agent access.
+  <strong>Your domain, your mailbox.</strong><br />
+  Self-hosted personal email in your own Cloudflare account, with everyday mail, aliases, CLI and MCP access.
 </p>
 
 <p align="center">
@@ -16,90 +16,83 @@
 <p align="center">
   <a href="README.md">简体中文</a> ·
   <a href="README-en.md">English</a> ·
-  <a href="https://flaremail.arcinks.com/inbox">Try it online</a> ·
+  <a href="https://flaremail.arcinks.com/en">Website</a> ·
+  <a href="https://flaremail.arcinks.com/inbox">Live Demo</a> ·
   <a href="https://flaremail.arcinks.com/docs/en/introduction">Documentation</a> ·
   <a href="https://github.com/arctan303/FlareMail/releases">Releases</a>
 </p>
 
-FlareMail is an open-source domain mailbox for personal use, with everyday mail, multiple addresses and assistant integrations. The website, API and mail processing run in a single Cloudflare Worker. Mail data stays in your own Cloudflare account, with no VPS to buy or maintain.
+FlareMail is an open-source personal domain mailbox. The web UI, API, MCP server, and inbound mail handler all run in a single Cloudflare Worker—keeping your mail inside your own Cloudflare account with no VPS to maintain.
 
-## Try it online
+## Website & live demo
 
-**[Open the FlareMail experience →](https://flaremail.arcinks.com/inbox)**
+**[Visit the FlareMail Website](https://flaremail.arcinks.com/en)** · **[Open Live Demo →](https://flaremail.arcinks.com/inbox)**
 
-No sign-in required. Try conversations, search, mailbox switching, composing replies and drafts, including on your phone. The experience uses sample data; simulated sends never deliver real mail, and refreshing restores the initial samples. See the [experience guide](apps/web/docs/en/experience.md).
+Try conversation reading, search, alias switching, composing, and drafts right in your browser on desktop or mobile (runs on in-memory sample data and resets on refresh).
 
 ## Features
 
-- **Domains and addresses**: Manage multiple domains and addresses for personal contacts, projects or assistants. Invite family or other members when needed.
-- **Everyday mail**: Send, receive, reply, forward, attach files, search message content, star mail, manage contacts and read conversations, with saved drafts and send undo.
-- **Web client**: Responsive layouts, Chinese/English, light/dark themes, keyboard shortcuts and an installable PWA.
-- **CLI / Agent**: Use a personal token to query, read, send and reply to mail. HTML messages provide readable bodies; unread filters and incremental queries are supported.
-- **Administration**: Configure domains, members, branding and Google sign-in through the Web. Private R2 attachment storage is optional.
+- **Multi-domain & aliases**: Manage multiple domains and aliases in one inbox, create or copy aliases from the top bar, promote quarantined addresses in one click, and invite family whenever needed.
+- **Everyday mail**: Gmail-style conversation threads with folded quotes, attachments, per-address signatures, reusable attachment library, raw headers & `.eml` export, 30-day trash, and undo send.
+- **Modern web client**: Responsive desktop/mobile UI, Chinese & English, light & dark themes, full keyboard shortcuts, and installable PWA.
+- **Native CLI & MCP**: Granular scoped multi-token auth powering a full HTTP CLI and a stateless MCP endpoint with 11 tools for scripts and AI assistants.
+- **Web admin & upgrades**: Manage domains, members, branding, Google sign-in, and Turnstile in the browser; sync future releases via GitHub Actions.
 
 ## Quick deployment
 
-Bring your **Cloudflare account, GitHub account and a domain using Cloudflare DNS**. Deploy through the Web without installing local development tools.
+Bring your **Cloudflare account, GitHub account, and a domain on Cloudflare DNS** to deploy in three steps from your browser:
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/arctan303/FlareMail)
 
-1. **Deploy the application**: Follow Cloudflare's prompts to create the Worker, D1 and KV, then set and save a separate installation secret.
-2. **Set up your mailbox**: Open the deployed URL and use the Web wizard to create your administrator and email domain.
-3. **Connect delivery**: Configure the receiving route and sending service, then test incoming mail and a reply with an external mailbox.
+1. **Deploy the app**: Provision the Worker, D1, and KV, and save a separate `SETUP_SECRET`.
+2. **Finish web setup**: Open your deployed URL to create your admin mailbox and domain.
+3. **Connect delivery**: Enable Cloudflare Email Routing for inbound mail and Resend (or Cloudflare Email Sending) for outbound mail, then test with an external mailbox.
 
-Cloudflare's free plan can host the application and receive mail, with Resend's free allowance for sending. Bring your own domain; each service has usage limits, and R2 is optional. **The button installs the application; real delivery still needs domain configuration.**
-
-Continue with the [deployment guide](apps/web/docs/en/deployment.md) and [costs and preparation](apps/web/docs/en/costs.md). The deploy button uses the stable `main` branch. Existing installations should follow [updates](apps/web/docs/en/updates.md) and preserve their resources.
+Cloudflare’s free plan and Resend’s free tier cover daily personal use, with R2 storage completely optional. See the [deployment guide](https://flaremail.arcinks.com/docs/en/deployment) and [costs & preparation](https://flaremail.arcinks.com/docs/en/costs).
 
 ## Documentation
 
-The [online documentation](https://flaremail.arcinks.com/docs/en/introduction) covers setup and everyday use. You can also browse the guides below by topic.
+Browse the full **[FlareMail Online Documentation](https://flaremail.arcinks.com/docs/en/introduction)**:
 
 | Topic | Guides |
 | --- | --- |
-| Getting started | [Introduction](apps/web/docs/en/introduction.md) · [Costs and preparation](apps/web/docs/en/costs.md) · [Deployment](apps/web/docs/en/deployment.md) |
-| Use cases | [Your personal domain mailbox](apps/web/docs/en/personal-mailbox.md) · [A mailbox for your assistant](apps/web/docs/en/assistant-mailbox.md) |
-| Mail delivery and use | [Receiving](apps/web/docs/en/receiving.md) · [Sending](apps/web/docs/en/sending.md) · [Everyday use](apps/web/docs/en/usage.md) |
-| Settings and administration | [Configuration](apps/web/docs/en/configuration.md) · [Administration](apps/web/docs/en/administration.md) |
-| Assistants and integrations | [CLI / Agent](apps/web/docs/en/cli.md) |
-| Maintenance and troubleshooting | [Updates, backups and recovery](apps/web/docs/en/updates.md) · [FAQ](apps/web/docs/en/faq.md) |
-| Development and experience site | [Local development](apps/web/docs/en/getting-started.md) · [Deploy the experience site](apps/web/docs/en/pages.md) |
+| Start here | [Meet FlareMail](https://flaremail.arcinks.com/docs/en/introduction) · [Online experience](https://flaremail.arcinks.com/docs/en/experience) · [Costs & preparation](https://flaremail.arcinks.com/docs/en/costs) · [Deploy your mailbox](https://flaremail.arcinks.com/docs/en/deployment) |
+| Use cases | [Your personal domain mailbox](https://flaremail.arcinks.com/docs/en/personal-mailbox) · [A mailbox for your assistant](https://flaremail.arcinks.com/docs/en/assistant-mailbox) |
+| Configuration | [Receiving setup](https://flaremail.arcinks.com/docs/en/receiving) · [Sending setup](https://flaremail.arcinks.com/docs/en/sending) · [Configuration & storage](https://flaremail.arcinks.com/docs/en/configuration) · [Administrator setup](https://flaremail.arcinks.com/docs/en/administration) |
+| Usage & integrations | [Everyday use](https://flaremail.arcinks.com/docs/en/usage) · [CLI / Agent](https://flaremail.arcinks.com/docs/en/cli) |
+| Maintenance & help | [Updates & recovery](https://flaremail.arcinks.com/docs/en/updates) · [FAQ](https://flaremail.arcinks.com/docs/en/faq) · [Open source & licenses](https://flaremail.arcinks.com/docs/en/licenses) |
+| Development | [Local development](https://flaremail.arcinks.com/docs/en/getting-started) |
 
 ## Local development
 
-Use Node.js ≥ 22.12 and the pinned pnpm 10.34.5. Install dependencies from the repository root:
+Requires Node.js ≥ 22.12 and pnpm 10.34.5:
 
 ```sh
 npx --yes pnpm@10.34.5 install --frozen-lockfile
-```
-
-Prepare instance configuration as described in [local development](apps/web/docs/en/getting-started.md), then start the mailbox:
-
-```sh
 npx --yes pnpm@10.34.5 dev
 ```
 
-- `apps/web`: Vue 3, Vite and Element Plus frontend.
-- `apps/worker`: Cloudflare Workers, Hono backend and database migrations.
-- `apps/web/docs`: Bilingual user documentation.
+- `apps/web`: Vue 3, Vite, and Element Plus frontend.
+- `apps/worker`: Cloudflare Workers, Hono backend, and database migrations.
 
-Production frontend output goes to `apps/worker/dist` and deploys with the Worker. For the static experience site and Docs, use `dev:pages` and build with `build:pages` into `apps/web/dist-pages`. Private configuration, credentials and runtime data stay out of source control.
-
-## Feedback and contributing
-
-Report issues through [Issues](https://github.com/arctan303/FlareMail/issues) and discuss usage in [Discussions](https://github.com/arctan303/FlareMail/discussions). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
-
-`main` contains the published stable version; `dev` is for ongoing development. Start contribution branches from `dev`. See the [release process](RELEASING.md) for branch gates, bilingual notes, tags and Releases. Run the tests and builds relevant to your changes:
+See [local development](https://flaremail.arcinks.com/docs/en/getting-started) for local inbound simulation and setup details. Run tests and build before submitting changes:
 
 ```sh
 npx --yes pnpm@10.34.5 test:web
 npx --yes pnpm@10.34.5 test:worker
 npx --yes pnpm@10.34.5 build
-npx --yes pnpm@10.34.5 build:pages
 ```
+
+## Feedback & contributing
+
+- Questions & ideas: [GitHub Discussions](https://github.com/arctan303/FlareMail/discussions)
+- Bug reports: [GitHub Issues](https://github.com/arctan303/FlareMail/issues)
+- Security reports: [SECURITY.md](SECURITY.md)
+
+`main` tracks the latest stable release and `dev` is for active development. Open pull requests against `dev`; see [RELEASING.md](RELEASING.md) for the release workflow.
 
 ## License
 
-FlareMail's own source is [MIT](LICENSE). The complete distribution is provided under **AGPL-3.0-or-later**; see [third-party notices](THIRD-PARTY-NOTICES.md).
+FlareMail’s original source is under [MIT](LICENSE). The complete distribution is provided under **AGPL-3.0-or-later**; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-FlareMail is one of the Yifang products, and its maintainer uses it as a daily primary mailbox.
+FlareMail is an Arcinks first-party project, used daily as the maintainer’s primary mailbox.
