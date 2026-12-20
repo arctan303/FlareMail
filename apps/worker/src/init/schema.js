@@ -1,7 +1,19 @@
 import { CAPABILITY_TABLES, CAPABILITY_TRIGGERS } from './capability-schema';
 import { CLI_TOKEN_TABLE, CLI_TOKEN_INDEX } from './cli-token-schema';
 import { DOMAIN_TRIGGERS } from './domain-schema';
-import { LATEST_SCHEMA_VERSION } from './patch-catalog';
+import { SCHEMA_PATCH_CATALOG } from './patch-catalog';
+
+export const BRIDGE_CONFIG_TABLE_SQL = `
+	CREATE TABLE IF NOT EXISTS bridge_config (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+		domain TEXT NOT NULL DEFAULT '',
+		secret TEXT NOT NULL DEFAULT '',
+		notify_port INTEGER NOT NULL DEFAULT 443 CHECK (notify_port BETWEEN 1 AND 65535),
+		revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0),
+		update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	)
+`;
 
 export const CLEAN_SETTING_COLUMNS = [
 	'register',
@@ -283,6 +295,7 @@ export async function intDB(c) {
 				provider TEXT NOT NULL DEFAULT 'resend' CHECK (provider IN ('resend', 'cloudflare'))
 			)
 		`),
+		db.prepare(BRIDGE_CONFIG_TABLE_SQL),
 		db.prepare(`
 			CREATE TABLE IF NOT EXISTS session_revocation (
 				session_hash TEXT NOT NULL PRIMARY KEY,
@@ -324,6 +337,7 @@ export async function intDB(c) {
 		db.prepare(`INSERT OR IGNORE INTO runtime_config(id, revision) VALUES (1, 0)`),
 		db.prepare(`INSERT OR IGNORE INTO mail_provider_config(id, provider) VALUES (1, 'resend')`),
 		db.prepare(`INSERT OR IGNORE INTO mail_delivery_config(id) VALUES (1)`),
-		db.prepare(`INSERT OR IGNORE INTO schema_migrations(version) VALUES (?)`).bind(LATEST_SCHEMA_VERSION),
+		db.prepare(`INSERT OR IGNORE INTO bridge_config(id) VALUES (1)`),
+		...SCHEMA_PATCH_CATALOG.map(patch => db.prepare(`INSERT OR IGNORE INTO schema_migrations(version) VALUES (?)`).bind(patch.version)),
 	]);
 }

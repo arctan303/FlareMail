@@ -95,9 +95,9 @@ describe.sequential('v1.2.0 clean baseline (Schema 1200) and new endpoints', () 
 		const emailCols = ((await env.db.prepare("PRAGMA table_info('email')").all()).results || []).map(c => c.name);
 		expect(emailCols).toContain('raw_headers');
 
-		const versions = ((await env.db.prepare('SELECT version FROM schema_migrations').all()).results || []).map(r => r.version);
-		expect(versions).toEqual([LATEST_SCHEMA_VERSION]);
-		expect(LATEST_SCHEMA_VERSION).toBe(1200);
+		const versions = ((await env.db.prepare('SELECT version FROM schema_migrations ORDER BY version ASC').all()).results || []).map(r => r.version);
+		expect(versions).toEqual([1200, LATEST_SCHEMA_VERSION]);
+		expect(LATEST_SCHEMA_VERSION).toBe(1201);
 		expect(MIN_UPGRADE_SCHEMA_VERSION).toBe(332);
 
 		// Verify case-insensitive unique email indexes on user and account tables

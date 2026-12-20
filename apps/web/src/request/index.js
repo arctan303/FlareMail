@@ -258,6 +258,27 @@ export function runtimeConfigSet(config) {
     return http.put('/setting/runtime', config);
 }
 
+// IMAP / SMTP Bridge configuration APIs
+export function bridgeConfigQuery() {
+    return http.get('/setting/bridge', { noMsg: true });
+}
+
+export function bridgeConfigSet(config) {
+    return http.put('/setting/bridge', config);
+}
+
+export function bridgeConfigRotate() {
+    return http.post('/setting/bridge/rotate', {});
+}
+
+export function bridgeConfigReveal() {
+    return http.post('/setting/bridge/reveal', {});
+}
+
+export function bridgeConfigTest(payload = {}) {
+    return http.post('/setting/bridge/test', payload, { noMsg: true });
+}
+
 
 // Star APIs
 export function starAdd(emailId) {

@@ -7,6 +7,7 @@ import cryptoUtils from '../utils/crypto-utils';
 import { isAllowedOrigin } from '../utils/origin-utils';
 import { isAdmin, resolvePermKeys } from './admin-identity';
 import cliTokenService from '../service/cli-token-service';
+import bridgeService from '../service/bridge-service';
 
 import { t } from '../i18n/i18n'
 import app from '../hono/hono';
@@ -109,6 +110,33 @@ app.use('*', async (c, next) => {
 		return await next();
 	}
 
+	if (pathMatches(path, '/bridge')) {
+		c.header('Cache-Control', 'no-store');
+		const bridgeSecret = c.req.header('x-bridge-secret') || '';
+		const verified = await bridgeService.verifyBridgeSecret(c, bridgeSecret);
+		if (!verified.ok) {
+			if (verified.reason === 'disabled') {
+				throw new BizError('IMAP / SMTP Bridge is disabled.', 403);
+			}
+			throw new BizError('Invalid bridge secret.', 401);
+		}
+		const token = (c.req.header(constant.TOKEN_HEADER) || '').replace('Bearer ', '');
+		const record = await cliTokenService.verify(c, token);
+		if (!record) {
+			throw new BizError('CLI token invalid or not configured', 401);
+		}
+		const requiredScope = requiredBridgeScope(c.req.method, path);
+		if (!requiredScope) {
+			throw new BizError(t('unauthorized'), 403);
+		}
+		if (!record.token.scopes.includes(requiredScope)) {
+			throw new BizError(t('cliTokenScopeDenied', { scope: requiredScope }), 403);
+		}
+		c.set('user', record.user);
+		c.set('cliToken', record.token);
+		return await next();
+	}
+
 	const session = await sessionService.resolve(c);
 	if (!session) {
 		throw new BizError(t('authExpired'), 401);
@@ -182,6 +210,24 @@ const CLI_SCOPE_RULES = [
 
 function requiredCliScope(method, path) {
 	const rule = CLI_SCOPE_RULES.find(([ruleMethod, pattern]) => (!ruleMethod || ruleMethod === method) && pattern.test(path));
+	return rule ? rule[2] : null;
+}
+
+const BRIDGE_SCOPE_RULES = [
+	['GET', /^\/bridge\/overview$/, 'mail:read'],
+	['GET', /^\/bridge\/sync$/, 'mail:read'],
+	['POST', /^\/bridge\/messages\/batch$/, 'mail:read'],
+	['GET', /^\/bridge\/lookup-message-id$/, 'mail:read'],
+	['GET', /^\/bridge\/attachments\/.+$/, 'mail:read'],
+	['PUT', /^\/bridge\/emails\/[^/]+\/flags$/, 'mail:modify'],
+	['POST', /^\/bridge\/emails\/[^/]+\/trash$/, 'mail:modify'],
+	['POST', /^\/bridge\/emails\/[^/]+\/restore$/, 'mail:modify'],
+	['DELETE', /^\/bridge\/emails\/[^/]+$/, 'mail:modify'],
+	['POST', /^\/bridge\/emails\/send$/, 'mail:send'],
+];
+
+function requiredBridgeScope(method, path) {
+	const rule = BRIDGE_SCOPE_RULES.find(([ruleMethod, pattern]) => (!ruleMethod || ruleMethod === method) && pattern.test(path));
 	return rule ? rule[2] : null;
 }
 

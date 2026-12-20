@@ -67,14 +67,14 @@ describe.sequential('admin schema endpoint (v1.2.0 baseline)', () => {
     expect((await api('/admin/schema', { cookie: adminCookie, origin: 'https://evil.example' })).status).toBe(403);
   });
 
-  it('returns current and latest schema version 1200 for administrator', async () => {
+  it('returns current and latest schema version 1201 for administrator', async () => {
     const response = await api('/admin/schema', { cookie: adminCookie });
     expect(response.status).toBe(200);
     const data = (await response.json()).data;
-    expect(data.currentVersion).toMatchObject({ id: 1200, label: 'v1.2.0' });
-    expect(data.latestVersion).toMatchObject({ id: 1200, label: 'v1.2.0' });
+    expect(data.currentVersion).toMatchObject({ id: 1201, label: 'v1.3.0' });
+    expect(data.latestVersion).toMatchObject({ id: 1201, label: 'v1.3.0' });
     expect(data.upgradeRequired).toBe(false);
     expect(data.pendingPatches).toEqual([]);
-    expect(data.history.some(item => item.version === 1200)).toBe(true);
+    expect(data.history.some(item => item.version === 1201)).toBe(true);
   });
 });
