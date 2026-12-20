@@ -42,3 +42,19 @@ jobs:
       - run: npx --yes pnpm@10.34.5 test:web
       - run: npx --yes pnpm@10.34.5 build
       - run: npx --yes pnpm@10.34.5 build:pages
+
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bridge/go.mod
+          cache-dependency-path: bridge/go.sum
+      - working-directory: bridge
+        run: |
+          go test -v ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/flaremail-bridge ./cmd/flaremail-bridge

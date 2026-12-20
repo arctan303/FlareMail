@@ -8,11 +8,11 @@ test('docs links use local preview or central Pages and only carry the origin',(
   for(const [instance,base] of [['http://127.0.0.1:3001','http://127.0.0.1:4174'],['http://localhost:8787','http://127.0.0.1:4174'],['https://mail.example.org','https://flaremail.arcinks.com']]){
     for(const lang of ['zh','en']){
       const link=new URL(cliDocsUrl(instance,lang));
-      assert.equal(link.origin,base);assert.equal(link.pathname,'/docs/'+lang+'/cli');
+      assert.equal(link.origin,base);assert.equal(link.pathname,lang==='zh'?'/docs/cli':'/en/docs/cli');
       assert.deepEqual([...link.searchParams],[['instance',instance]]);
     }
   }
-  assert.equal(new URL(cliDocsUrl('https://mail.example.org','fr')).pathname,'/docs/en/cli');
+  assert.equal(new URL(cliDocsUrl('https://mail.example.org','fr')).pathname,'/en/docs/cli');
 });
 test('untrusted instance parameters reject credentials, paths, ambiguity and shell injection',()=>{
   for(const value of [undefined,['https://a.example'], 'javascript:alert(1)','//a.example','https://u:p@a.example','https://a.example/api','https://a.example/?token=secret','https://a.example/#token','https://a.example/..',"https://a';echo-secret.example",'https://a`whoami`.example','https://a$(whoami).example','https://a.example\\path','https://a.example\n']){

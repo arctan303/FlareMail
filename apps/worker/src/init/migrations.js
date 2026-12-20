@@ -1,4 +1,4 @@
-import { CLEAN_SETTING_COLUMNS, CLEAN_SETTING_TABLE_SQL, ensureMigrationTable } from './schema';
+import { BRIDGE_CONFIG_TABLE_SQL, CLEAN_SETTING_COLUMNS, CLEAN_SETTING_TABLE_SQL, ensureMigrationTable } from './schema';
 import { LATEST_SCHEMA_VERSION, MIN_UPGRADE_SCHEMA_VERSION } from './patch-catalog';
 
 export const migrations = {
@@ -27,8 +27,8 @@ export const migrations = {
 		return Number(row?.maxVersion || 0);
 	},
 
-	async isBaselineApplied(c) {
-		if (!await this.hasMigrationMarker(c, LATEST_SCHEMA_VERSION)) return false;
+	async isV1200BaselineApplied(c) {
+		if (!await this.hasMigrationMarker(c, 1200)) return false;
 		const [accountCols, emailCols, settingCols] = await Promise.all([
 			c.env.db.prepare(`PRAGMA table_info('account')`).all(),
 			c.env.db.prepare(`PRAGMA table_info('email')`).all(),
@@ -42,9 +42,18 @@ export const migrations = {
 		return hasSignature && hasRawHeaders && !hasR2Domain && !hasOauth && !hasAdminConfirmation;
 	},
 
+	async isBaselineApplied(c) {
+		if (!await this.isV1200BaselineApplied(c)) return false;
+		if (!await this.hasMigrationMarker(c, LATEST_SCHEMA_VERSION)) return false;
+		return this.hasTable(c, 'bridge_config');
+	},
+
 	async preflightUpgrade(c) {
 		const maxVersion = await this.getMaxAppliedVersion(c);
 		if (maxVersion >= LATEST_SCHEMA_VERSION) return { status: 'current', maxVersion };
+		if (maxVersion === 1200 && await this.isV1200BaselineApplied(c)) {
+			return { status: 'upgrade-1200-to-1201', maxVersion };
+		}
 		if (maxVersion < MIN_UPGRADE_SCHEMA_VERSION) {
 			throw new Error(
 				'请先升级到 v1.1.4 并应用补丁至 332，再升级 v1.2.0。 / Please upgrade to v1.1.4 and apply patches up to 332 before upgrading to v1.2.0.'
@@ -60,9 +69,22 @@ export const migrations = {
 		return { status: 'upgrade-332-to-1200', maxVersion };
 	},
 
+	async upgradeFrom1200To1201(c) {
+		const db = c.env.db;
+		await db.batch([
+			db.prepare(BRIDGE_CONFIG_TABLE_SQL),
+			db.prepare(`INSERT OR IGNORE INTO bridge_config(id) VALUES (1)`),
+			db.prepare(`INSERT OR IGNORE INTO schema_migrations(version) VALUES (1201)`),
+		]);
+	},
+
 	async upgradeFrom332To1200(c) {
 		const preflight = await this.preflightUpgrade(c);
 		if (preflight.status === 'current' && await this.isBaselineApplied(c)) return;
+		if (preflight.status === 'upgrade-1200-to-1201') {
+			await this.upgradeFrom1200To1201(c);
+			return;
+		}
 
 		const db = c.env.db;
 		const [accountColsRes, emailColsRes, userColsRes, settingColsRes] = await Promise.all([
@@ -111,8 +133,11 @@ export const migrations = {
 			statements.push(db.prepare(`ALTER TABLE email ADD COLUMN raw_headers TEXT NOT NULL DEFAULT ''`));
 		}
 
-		// 5. Mark schema 1200 baseline applied
-		statements.push(db.prepare(`INSERT OR IGNORE INTO schema_migrations(version) VALUES (?)`).bind(LATEST_SCHEMA_VERSION));
+		// 5. Mark schema 1200 baseline applied and apply 1201 bridge_config
+		statements.push(db.prepare(`INSERT OR IGNORE INTO schema_migrations(version) VALUES (1200)`));
+		statements.push(db.prepare(BRIDGE_CONFIG_TABLE_SQL));
+		statements.push(db.prepare(`INSERT OR IGNORE INTO bridge_config(id) VALUES (1)`));
+		statements.push(db.prepare(`INSERT OR IGNORE INTO schema_migrations(version) VALUES (1201)`));
 
 		await db.batch(statements);
 	},

@@ -29,5 +29,6 @@ import '../api/mail-delivery-api';
 import '../api/mail-diagnostics-api';
 import '../api/mail-recovery-api';
 import '../api/mail-identities-api';
+import '../api/bridge-api';
 
 export default app;

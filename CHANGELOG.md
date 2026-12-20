@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.2.1 — 2026-12-20
+
+v1.2.1 新增可选的 **IMAP / SMTP 桥接（Beta）** 能力，配合一台额外 VPS 即可直接在手机或电脑自带邮箱客户端中收信、整理并按原别名回信；默认关闭，完全不影响无 VPS 单 Worker 轻量运行方式。
+
+v1.2.1 introduces an optional **IMAP / SMTP Bridge (Beta)** companion service so you can pair FlareMail with an extra VPS to read, organize, and reply with original aliases directly from built-in mobile or desktop mail clients. Disabled by default with zero impact on serverless single-Worker usage.
+
+### 新增与改进 / Added and improved
+
+- **可选 IMAP / SMTP 桥接服务（`bridge/`，Beta）**：新增独立 Go 桥接守护进程（`emersion/go-imap/v2` + `emersion/go-smtp` + 纯 Go SQLite LRU 缓存），支持 IMAPS `993`（`IDLE` / `MOVE` / `UIDPLUS`，直接复用 `email_id` 作为稳定 IMAP UID，自动加载历史收件/已发送/30 天回收站邮件与附件，并去重客户端 `Sent APPEND`）、SMTPS `465` 与 Submission `587`（STARTTLS，走现有 FlareMail 发信通道，无需开放 25 端口）、内置 Let's Encrypt ACME HTTP-01 自动证书（兼容不发 TLS SNI 的移动端客户端）与外部证书挂载。
+- **Optional IMAP / SMTP Bridge (`bridge/`, Beta)**: Added a standalone Go bridge daemon (`emersion/go-imap/v2`, `emersion/go-smtp`, pure-Go SQLite LRU cache) providing IMAPS `993` (`IDLE`, `MOVE`, `UIDPLUS`, reusing `email_id` as stable IMAP UIDs, syncing full inbox/sent/30-day trash history & attachments, deduplicating client `Sent APPEND`), SMTPS `465` and Submission `587` (STARTTLS via FlareMail's existing sending channel without port 25), built-in ACME HTTP-01 TLS with no-SNI mobile client fallback, and external certificate mount support.
+- **多别名友好与双段鉴权**：客户端复用个人 CLI Token（应用专用密码，不暴露主密码，支持单设备吊销与权限范围限制）登录；主邮箱聚合登录时回复非主别名来信会自动按 `In-Reply-To` / `References` 切回原收件别名，也支持用具体别名独立登录；Worker 与 Bridge 之间使用实例级 `BRIDGE_SECRET` 做双段鉴权、防 SSRF 域名校验、禁止 3xx 重定向与异步新信秒级唤醒（`ctx.waitUntil` + 5 分钟兜底轮询）。
+- **Multi-alias friendly & dual authentication**: Mail clients authenticate with personal CLI Tokens (app passwords with per-device revocation and scopes). Unified primary-email login automatically replies with the original received alias via `In-Reply-To` / `References`, and single-alias login is also supported. Worker ↔ Bridge communication enforces instance-level `BRIDGE_SECRET` dual auth, strict SSRF hostname validation, no-redirect outbound fetches, and async instant wake-ups (`ctx.waitUntil` + 5-minute fallback poll).
+- **管理后台一键配置与连通性测试**：系统设置「邮件收发」新增「IMAP / SMTP 桥接（Beta · 可选）」双语卡片，支持开关、查看/重置敲门令牌、自动生成 `docker run` / `docker-compose.yml` 命令与「测试连接」验证。
+- **Admin UI one-click setup & connectivity test**: Added the bilingual **IMAP / SMTP Bridge (Beta · Optional)** card under System Settings → Mail with toggle, secret reveal/rotate, generated `docker run` / `docker-compose.yml` commands, and **Test connection**.
+- **CI 与多架构镜像工作流**：在 `ci.yml` 中增加 Go Bridge 测试与编译检查，新增 `.github/workflows/bridge-image.yml` 自动构建发布 `linux/amd64` + `linux/arm64` 多架构镜像至 `ghcr.io/arctan303/flaremail-bridge`。
+- **CI & multi-arch GHCR image workflow**: Added a `bridge` test/build job to `ci.yml` and `.github/workflows/bridge-image.yml` to publish `linux/amd64` + `linux/arm64` images to `ghcr.io/arctan303/flaremail-bridge`.
+
+### 数据库升级与 Beta 说明 / Database upgrade & Beta notice
+
+- **Schema 1201（非阻断兼容升级）**：新增单例表 `bridge_config`。从 v1.2.0（Schema 1200）升级后现有收发与登录不受影响，管理员备份 D1 后在「系统设置 → 系统维护」一键升级至 1201 即可开启桥接；回退至 v1.2.0 无损兼容。
+- **Schema 1201 (non-blocking compatible upgrade)**: Adds the singleton `bridge_config` table. Existing v1.2.0 (Schema 1200) instances continue working without interruption; back up D1 and apply patch 1201 in System Settings → Maintenance to enable Bridge. Rolling back to v1.2.0 remains lossless.
+- **Beta 说明**：受限于测试设备与邮件客户端覆盖面，IMAP / SMTP 桥接目前标注为 Beta；如在特定客户端遇到兼容问题，欢迎在 GitHub Issues / Discussions 反馈。
+- **Beta notice**: IMAP / SMTP Bridge is marked Beta due to limited test devices and mail clients; please report client compatibility issues in GitHub Issues / Discussions.
+
 ## v1.2.0 — 2026-12-19
 
 v1.2.0 是面向“个人自建域名邮箱”定位的全新干净起点：全面收口历史数据库基线与兼容性包袱、精简 Worker 配置与限流绑定、新增一键同步升级工作流，并围绕个人日常使用精细打磨前端交互与双语文案。

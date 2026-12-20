@@ -59,6 +59,7 @@
               <template #footer><SettingsSaveBar v-bind="saveBar('channels')" @save="save('channels')" @reset="resetGroup('channels')" /></template>
             </ResendChannelsCard>
             <MailOperationsCard :domains="domains" :run-sensitive="runSensitive" @dirty-change="childDirty.mailOperations = $event" @busy="childBusy.mailOperations = $event" />
+            <BridgeSettingCard :run-sensitive="runSensitive" @dirty-change="childDirty.bridge = $event" @busy="childBusy.bridge = $event" />
           </div>
         </transition>
 
@@ -123,6 +124,7 @@ import GoogleOAuthSettingCard from './components/GoogleOAuthSettingCard.vue'
 import UnmatchedPolicyCard from './components/UnmatchedPolicyCard.vue'
 import ResendChannelsCard from './components/ResendChannelsCard.vue'
 import MailOperationsCard from './components/MailOperationsCard.vue'
+import BridgeSettingCard from './components/BridgeSettingCard.vue'
 import BlacklistFilterCard from './components/BlacklistFilterCard.vue'
 import DatabaseMaintenanceCard from './components/DatabaseMaintenanceCard.vue'
 import SettingsSaveBar from './components/SettingsSaveBar.vue'
@@ -155,8 +157,8 @@ const loadError = ref('')
 const savingGroup = ref('')
 const groupErrors = reactive({})
 const groupMessages = reactive({})
-const childDirty = reactive({ confirmation: false, runtime: false, domains: false })
-const childBusy = reactive({ confirmation: false, runtime: false, domains: false })
+const childDirty = reactive({ confirmation: false, runtime: false, domains: false, bridge: false })
+const childBusy = reactive({ confirmation: false, runtime: false, domains: false, bridge: false })
 const brandUploading = ref(false)
 const upgradeResult = ref('')
 const upgradeError = ref('')

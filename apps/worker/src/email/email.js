@@ -14,6 +14,7 @@ import codeExtractor from '../utils/code-extractor';
 import { selectPersistedAdmin } from '../security/admin-identity';
 import { inboundAttachmentLimitReason, inboundRawLimitReason } from '../utils/inbound-mail-limits';
 import managedDomainService from '../service/managed-domain-service';
+import bridgeService from '../service/bridge-service';
 import { markExternalIngress } from '../utils/mail-ingress';
 
 const RAW_HEADER_ALLOWLIST = new Map([
@@ -204,6 +205,13 @@ export async function email(message, env, ctx) {
 			account ? emailConst.status.RECEIVE : emailConst.status.NOONE,
 			emailRow.emailId
 		);
+
+		if (account && account.userId) {
+			bridgeService.notify(
+				{ env, executionCtx: ctx },
+				{ userId: account.userId, emailId: emailRow.emailId, event: 'new_mail' }
+			);
+		}
 
 		if (
 			!(parsedEmail.headers || []).some(header => String(header.key).toLowerCase() === 'x-flaremail-forwarded' && String(header.value).trim() === '1') &&

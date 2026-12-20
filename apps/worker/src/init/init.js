@@ -11,6 +11,7 @@ import verifyUtils from '../utils/verify-utils';
 import emailUtils from '../utils/email-utils';
 
 const APPLICATION_TABLES = [
+	'bridge_config',
 	'cli_token',
 	'mail_delivery_config',
 	'mail_delivery_event',
@@ -41,6 +42,7 @@ const USER_OWNED_TABLES = [
 ];
 
 const BOOTSTRAP_SCHEMA_TABLES = [
+	'bridge_config',
 	'cli_token',
 	'mail_delivery_event',
 	'mail_delivery_config',
@@ -165,8 +167,9 @@ const dbInit = {
 			return { current: true, compatible: true, upgradeSupported: true };
 		}
 		try {
-			await migrations.preflightUpgrade(c);
-			return { current: false, compatible: false, upgradeSupported: true };
+			const preflight = await migrations.preflightUpgrade(c);
+			const compatible = preflight.status === 'upgrade-1200-to-1201';
+			return { current: false, compatible, upgradeSupported: true };
 		} catch (error) {
 			if (this.requiresManualRecovery(error)) {
 				return { current: false, compatible: false, upgradeSupported: false };
