@@ -49,7 +49,7 @@ func newMockWorker() *mockWorker {
 				ID: 101, AccountID: 1, Mailbox: "me@example.com",
 				SendEmail: "alice@external.test", FromName: "Alice",
 				ToEmail: "me@example.com", ToName: "Me",
-				Subject: "Primary Hello", Text: "Hello primary!", HTML: `<p>Hello primary!<img src="{{domain}}attachments/inline.png"></p>`,
+				Subject: "Primary Hello", Text: "Hello primary!", HTML: `<p>Hello primary!<img src="{{domain}}attachments/inline.png"><img data-remote-src="https://img.example.com/logo.png"></p>`,
 				MessageID: "<msg-101@external.test>", Type: 0, Unread: true, CreateTime: "2026-12-20 10:00:00",
 				Attachments: []client.AttachmentMeta{
 					{AttID: 1, Key: "attachments/hello.txt", Filename: "hello.txt", MimeType: "text/plain", Size: 11, Type: 0},

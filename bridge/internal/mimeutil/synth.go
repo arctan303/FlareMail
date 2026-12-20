@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/mail"
 	"net/textproto"
+	"regexp"
 	"strings"
 	"time"
 
@@ -90,14 +91,21 @@ func isInlineAttachment(meta client.AttachmentMeta) bool {
 	return strings.EqualFold(strings.TrimSpace(meta.Disposition), "inline")
 }
 
+var remoteImgSrcRe = regexp.MustCompile(`(?i)\bdata-remote-src=("https?://[^"]*"|'https?://[^']*')`)
+
 // restoreInlineCIDs converts FlareMail's stored `{{domain}}<key>` (and relative
 // `/api/attachment/<key>` or `/attachment/<key>`) image references back into
-// standard `cid:<content-id>` URLs so mobile/desktop IMAP clients render them.
+// standard `cid:<content-id>` URLs, and restores `data-remote-src` back to
+// standard `src` so native IMAP clients can render remote images per their own
+// privacy settings.
 func restoreInlineCIDs(html string, inlineAtts []AttachmentData) string {
-	if html == "" || len(inlineAtts) == 0 {
+	if html == "" {
 		return html
 	}
-	out := html
+	out := remoteImgSrcRe.ReplaceAllString(html, `src=$1`)
+	if len(inlineAtts) == 0 {
+		return out
+	}
 	for _, att := range inlineAtts {
 		key := strings.TrimSpace(att.Meta.Key)
 		if key == "" {
