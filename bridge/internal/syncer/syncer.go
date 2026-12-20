@@ -227,9 +227,18 @@ func (c *Coordinator) SyncNow(ctx context.Context, userKey, token string, accoun
 	if err != nil {
 		return err
 	}
-	if len(missingIDs) > 0 {
-		details, err := c.api.GetMessagesBatch(ctx, token, missingIDs)
+	// Persist missing details progressively in newest-first batches of 25 so partial
+	// progress is never lost on large initial syncs.
+	for i := 0; i < len(missingIDs); i += 25 {
+		end := i + 25
+		if end > len(missingIDs) {
+			end = len(missingIDs)
+		}
+		details, err := c.api.GetMessagesBatch(ctx, token, missingIDs[i:end])
 		if err != nil {
+			if changed {
+				c.notifyListeners(userKey)
+			}
 			return err
 		}
 		if err := c.store.PutDetails(userKey, details); err != nil {
@@ -240,6 +249,32 @@ func (c *Coordinator) SyncNow(ctx context.Context, userKey, token string, accoun
 
 	if changed {
 		c.notifyListeners(userKey)
+	}
+	return nil
+}
+
+// SyncStatesFast fetches only the lightweight state snapshot so Login/Select
+// completes immediately, then kicks off background newest-first detail backfill.
+func (c *Coordinator) SyncStatesFast(ctx context.Context, userKey, token string, accountID *int64) error {
+	states, err := c.api.SyncAllStates(ctx, token, accountID)
+	if err != nil {
+		return err
+	}
+	_, missingIDs, err := c.store.ReplaceStates(userKey, states)
+	if err != nil {
+		return err
+	}
+	if len(missingIDs) > 0 {
+		var accCopy *int64
+		if accountID != nil {
+			v := *accountID
+			accCopy = &v
+		}
+		go func() {
+			bgCtx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			_ = c.SyncNow(bgCtx, userKey, token, accCopy, 0)
+		}()
 	}
 	return nil
 }

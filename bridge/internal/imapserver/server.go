@@ -178,7 +178,7 @@ func (s *session) Login(username, password string) error {
 	s.mu.Unlock()
 
 	if s.syncer != nil {
-		_ = s.syncer.SyncNow(ctx, userKey, password, scopedID, 0)
+		_ = s.syncer.SyncStatesFast(ctx, userKey, password, scopedID)
 	}
 	return nil
 }
@@ -494,7 +494,19 @@ func matchNumSet(numSet imap.NumSet, seqNum uint32, uid imap.UID) bool {
 	}
 }
 
-func (s *session) ensureRawMIME(ctx context.Context, userKey, token string, msg cache.CachedMessage) ([]byte, error) {
+func fetchNeedsAttachments(options *imap.FetchOptions) bool {
+	if options.BodyStructure != nil || options.RFC822Size {
+		return true
+	}
+	for _, sec := range options.BodySection {
+		if sec.Specifier != imap.PartSpecifierHeader {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *session) ensureRawMIME(ctx context.Context, userKey, token string, msg cache.CachedMessage, includeAttachments bool) ([]byte, error) {
 	if raw, ok, err := s.store.GetRawMIME(userKey, msg.EmailID); err == nil && ok {
 		return raw, nil
 	}
@@ -506,6 +518,11 @@ func (s *session) ensureRawMIME(ctx context.Context, userKey, token string, msg 
 		}
 		_ = s.store.PutDetails(userKey, details)
 		detail = &details[0]
+	}
+
+	if !includeAttachments {
+		// Fast path for ENVELOPE / HEADER-only FETCH: zero R2 attachment downloads.
+		return mimeutil.Synthesize(detail, nil)
 	}
 
 	var atts []mimeutil.AttachmentData
@@ -542,8 +559,49 @@ func (s *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
+
+	needMIME := options.Envelope || options.BodyStructure != nil || options.RFC822Size || len(options.BodySection) > 0
+	includeAttachments := fetchNeedsAttachments(options)
+
+	// Pre-batch all missing details for matched messages (newest first) in chunks
+	// of 25 instead of N+1 single-message fetches.
+	if needMIME {
+		var missingIDs []int64
+		for idx := len(msgs) - 1; idx >= 0; idx-- {
+			seqNum := uint32(idx + 1)
+			uid := imap.UID(msgs[idx].EmailID)
+			if matchNumSet(numSet, seqNum, uid) && msgs[idx].Detail == nil {
+				missingIDs = append(missingIDs, msgs[idx].EmailID)
+			}
+		}
+		if len(missingIDs) > 0 {
+			fetchedByID := make(map[int64]*client.MessageDetail, len(missingIDs))
+			for i := 0; i < len(missingIDs); i += 25 {
+				end := i + 25
+				if end > len(missingIDs) {
+					end = len(missingIDs)
+				}
+				batch, bErr := s.api.GetMessagesBatch(ctx, token, missingIDs[i:end])
+				if bErr != nil {
+					return bErr
+				}
+				_ = s.store.PutDetails(userKey, batch)
+				for j := range batch {
+					d := batch[j]
+					fetchedByID[d.ID] = &d
+				}
+			}
+			for i := range msgs {
+				if msgs[i].Detail == nil {
+					if d, ok := fetchedByID[msgs[i].EmailID]; ok {
+						msgs[i].Detail = d
+					}
+				}
+			}
+		}
+	}
 
 	for idx, msg := range msgs {
 		seqNum := uint32(idx + 1)
@@ -552,10 +610,9 @@ func (s *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *
 			continue
 		}
 
-		needMIME := options.Envelope || options.BodyStructure != nil || options.RFC822Size || len(options.BodySection) > 0
 		var raw []byte
 		if needMIME {
-			raw, err = s.ensureRawMIME(ctx, userKey, token, msg)
+			raw, err = s.ensureRawMIME(ctx, userKey, token, msg, includeAttachments)
 			if err != nil {
 				return err
 			}

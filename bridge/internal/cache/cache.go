@@ -149,12 +149,12 @@ func (s *Store) ReplaceStates(userKey string, states []client.EmailState) (chang
 		}
 	}
 
-	// Find any state rows missing cached detail metadata
+	// Find any state rows missing cached detail metadata (newest first so recent mail loads immediately)
 	mRows, err := tx.Query(`
 		SELECT s.email_id FROM mail_state s
 		LEFT JOIN mail_detail d ON d.user_key = s.user_key AND d.email_id = s.email_id
 		WHERE s.user_key = ? AND d.email_id IS NULL
-		ORDER BY s.email_id ASC
+		ORDER BY s.email_id DESC
 	`, userKey)
 	if err != nil {
 		return false, nil, err
