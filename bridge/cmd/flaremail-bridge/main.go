@@ -46,6 +46,15 @@ func buildTLS(cfg *config.Config) (*tls.Config, *autocert.Manager, error) {
 	}
 	tlsCfg := mgr.TLSConfig()
 	tlsCfg.MinVersion = tls.VersionTLS12
+	defaultGetCert := tlsCfg.GetCertificate
+	tlsCfg.GetCertificate = func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if hello.ServerName == "" {
+			clone := *hello
+			clone.ServerName = cfg.BridgeDomain
+			return defaultGetCert(&clone)
+		}
+		return defaultGetCert(hello)
+	}
 	return tlsCfg, mgr, nil
 }
 
