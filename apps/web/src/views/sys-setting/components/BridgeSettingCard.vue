@@ -4,6 +4,7 @@
       <div class="header-left-group">
         <div class="header-icon"><Icon icon="solar:global-linear" width="20" height="20" /></div>
         <h3 class="card-title">{{ $t('sysBridgeTitle') }}</h3>
+        <el-tag size="small" type="warning" effect="plain">Beta</el-tag>
       </div>
       <el-switch
         v-model="draft.enabled"

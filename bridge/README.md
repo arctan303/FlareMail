@@ -1,14 +1,22 @@
-# FlareMail Bridge (Optional IMAP / SMTP)
+# FlareMail Bridge (Beta · Optional IMAP / SMTP)
 
-`flaremail-bridge` is an optional, lightweight Go daemon that exposes standard **IMAPS (993)** and **SMTPS / Submission (465 / 587)** protocols for your self-hosted FlareMail instance.
+> **Beta Notice**: IMAP / SMTP Bridge is currently in **Beta**. Due to limited test devices and mail clients, edge cases across different mobile/desktop clients may still exist. If you run into any compatibility issues or unexpected behavior, please report them with client name and steps in [GitHub Issues](https://github.com/arctan303/FlareMail/issues) or [Discussions](https://github.com/arctan303/FlareMail/discussions).
+
+`flaremail-bridge` is an optional, lightweight Go daemon that exposes standard **IMAPS (993)** and **SMTPS / Submission (465 / 587)** protocols for your self-hosted FlareMail instance without changing FlareMail's default serverless architecture.
 
 ## Quick Start
 
-1. In FlareMail **System Settings → Mail → IMAP / SMTP Bridge**, enter your bridge hostname (e.g. `bridge.example.com`) and enable Bridge.
+1. In FlareMail **System Settings → Mail → IMAP / SMTP Bridge (Beta)**, enter your bridge hostname (e.g. `bridge.example.com`), enable Bridge, and save.
 2. Add a **DNS-only (grey cloud)** `A`/`AAAA` record for `bridge.example.com` pointing to your VPS IP.
-3. Open ports `80, 443, 993, 465` (and optional `587`) on your VPS.
+3. Open TCP ports `80, 443, 993, 465` (and optional `587`) on your VPS firewall.
 4. Copy and run the generated `docker run` or `docker-compose.yml` command on your VPS, then click **Test connection** in FlareMail Admin.
-5. Create a personal **CLI Token** (`mail:read`, `mail:modify`, `mail:send`) and sign in on iOS/macOS Mail, Thunderbird, or Android mail clients using your email + CLI Token.
+5. Create a personal **CLI Token** (`mail:read`, `mail:modify`, `mail:send`) and sign in on your mobile or desktop mail client using your email address + CLI Token (not your web password).
+
+## Highlights
+
+- **Full history sync**: Loads your existing inbox, sent, and 30-day trash messages (with attachments and original timestamps) using FlareMail `email_id` as stable IMAP UIDs.
+- **Multi-alias friendly**: Sign in with your primary email to view all aliases together (replies automatically follow the original received alias), or sign in with a specific alias to isolate that alias.
+- **Zero MTA / Port 25 headaches**: Outbound mail is submitted over SMTPS (465) / Submission (587) and delivered through your existing FlareMail sending channel (Resend / Cloudflare Email Sending).
 
 ## Environment Variables
 
