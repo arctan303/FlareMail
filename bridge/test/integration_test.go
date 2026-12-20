@@ -49,10 +49,11 @@ func newMockWorker() *mockWorker {
 				ID: 101, AccountID: 1, Mailbox: "me@example.com",
 				SendEmail: "alice@external.test", FromName: "Alice",
 				ToEmail: "me@example.com", ToName: "Me",
-				Subject: "Primary Hello", Text: "Hello primary!", HTML: "<p>Hello primary!</p>",
+				Subject: "Primary Hello", Text: "Hello primary!", HTML: `<p>Hello primary!<img src="{{domain}}attachments/inline.png"></p>`,
 				MessageID: "<msg-101@external.test>", Type: 0, Unread: true, CreateTime: "2026-12-20 10:00:00",
 				Attachments: []client.AttachmentMeta{
 					{AttID: 1, Key: "attachments/hello.txt", Filename: "hello.txt", MimeType: "text/plain", Size: 11, Type: 0},
+					{AttID: 2, Key: "attachments/inline.png", Filename: "inline.png", MimeType: "image/png", Size: 8, Type: 1, Disposition: "inline", ContentID: "<img-1@test>"},
 				},
 			},
 			102: {
@@ -70,7 +71,8 @@ func newMockWorker() *mockWorker {
 			},
 		},
 		attachments: map[string][]byte{
-			"attachments/hello.txt": []byte("hello world"),
+			"attachments/hello.txt":  []byte("hello world"),
+			"attachments/inline.png": []byte("\x89PNG\r\n\x1a\n"),
 		},
 	}
 }
@@ -272,8 +274,9 @@ func TestBridgeEndToEndIMAPAndSMTP(t *testing.T) {
 		t.Fatalf("expected UID 101, got %d", fetched[0].UID)
 	}
 	rawBody := string(fetched[0].FindBodySection(bodySec))
-	if !strings.Contains(rawBody, "hello.txt") || !strings.Contains(rawBody, "Primary Hello") {
-		t.Fatalf("synthesized MIME missing expected subject or attachment: %s", rawBody)
+	lowerBody := strings.ToLower(rawBody)
+	if !strings.Contains(rawBody, "hello.txt") || !strings.Contains(rawBody, "Primary Hello") || !strings.Contains(lowerBody, "multipart/related") || !strings.Contains(lowerBody, "content-id: <img-1@test>") {
+		t.Fatalf("synthesized MIME missing expected subject/attachment/multipart-related/cid: %s", rawBody)
 	}
 
 	// STORE +FLAGS (\Seen \Flagged) on UID 101

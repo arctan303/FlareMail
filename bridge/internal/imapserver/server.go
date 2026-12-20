@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"io"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -533,6 +534,7 @@ func (s *session) ensureRawMIME(ctx context.Context, userKey, token string, msg 
 		}
 		data, err := s.api.DownloadAttachment(ctx, token, meta.Key)
 		if err != nil {
+			log.Printf("[imap] attachment download failed (email=%d key=%s): %v", msg.EmailID, meta.Key, err)
 			allAttachmentsOK = false
 			continue
 		}

@@ -75,8 +75,135 @@ func sanitizeHeaderValue(v string) string {
 	return strings.TrimSpace(v)
 }
 
+func normalizedCID(meta client.AttachmentMeta) string {
+	cid := strings.Trim(strings.TrimSpace(meta.ContentID), "<>")
+	if cid == "" {
+		cid = fmt.Sprintf("att-%d@flaremail.local", meta.AttID)
+	}
+	return cid
+}
+
+func isInlineAttachment(meta client.AttachmentMeta) bool {
+	if meta.Type == 1 || strings.TrimSpace(meta.ContentID) != "" {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(meta.Disposition), "inline")
+}
+
+// restoreInlineCIDs converts FlareMail's stored `{{domain}}<key>` (and relative
+// `/api/attachment/<key>` or `/attachment/<key>`) image references back into
+// standard `cid:<content-id>` URLs so mobile/desktop IMAP clients render them.
+func restoreInlineCIDs(html string, inlineAtts []AttachmentData) string {
+	if html == "" || len(inlineAtts) == 0 {
+		return html
+	}
+	out := html
+	for _, att := range inlineAtts {
+		key := strings.TrimSpace(att.Meta.Key)
+		if key == "" {
+			continue
+		}
+		cidURL := "cid:" + normalizedCID(att.Meta)
+		out = strings.ReplaceAll(out, "{{domain}}"+key, cidURL)
+		out = strings.ReplaceAll(out, "/api/attachment/"+key, cidURL)
+		out = strings.ReplaceAll(out, "/attachment/"+key, cidURL)
+	}
+	return out
+}
+
+func writeAttachmentPart(mw *multipart.Writer, att AttachmentData, forceInline bool) error {
+	mimeType := strings.TrimSpace(att.Meta.MimeType)
+	if baseType, _, err := mime.ParseMediaType(mimeType); err == nil && baseType != "" {
+		mimeType = baseType
+	} else if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	filename := att.Meta.Filename
+	if filename == "" {
+		filename = "attachment"
+	}
+	disp := strings.TrimSpace(att.Meta.Disposition)
+	if forceInline {
+		disp = "inline"
+	} else if disp == "" {
+		disp = "attachment"
+	}
+	h := textproto.MIMEHeader{}
+	if ct := mime.FormatMediaType(mimeType, map[string]string{"name": filename}); ct != "" {
+		h.Set("Content-Type", ct)
+	} else {
+		h.Set("Content-Type", "application/octet-stream")
+	}
+	if cd := mime.FormatMediaType(disp, map[string]string{"filename": filename}); cd != "" {
+		h.Set("Content-Disposition", cd)
+	} else {
+		h.Set("Content-Disposition", disp)
+	}
+	h.Set("Content-Transfer-Encoding", "base64")
+	if forceInline || strings.TrimSpace(att.Meta.ContentID) != "" {
+		h.Set("Content-ID", "<"+normalizedCID(att.Meta)+">")
+	}
+	part, err := mw.CreatePart(h)
+	if err != nil {
+		return err
+	}
+	var b64 bytes.Buffer
+	writeBase64Lines(&b64, att.Data)
+	_, err = part.Write(b64.Bytes())
+	return err
+}
+
+func buildAlternativeBytes(textBody, htmlBody string) (string, []byte, error) {
+	var altBuf bytes.Buffer
+	alt := multipart.NewWriter(&altBuf)
+	if err := writeTextPart(alt, "text/plain; charset=utf-8", textBody); err != nil {
+		return "", nil, err
+	}
+	if err := writeTextPart(alt, "text/html; charset=utf-8", htmlBody); err != nil {
+		return "", nil, err
+	}
+	if err := alt.Close(); err != nil {
+		return "", nil, err
+	}
+	return alt.Boundary(), altBuf.Bytes(), nil
+}
+
+func buildRelatedBytes(textBody, htmlBody string, hasText bool, inlineAtts []AttachmentData) (string, []byte, error) {
+	var relBuf bytes.Buffer
+	rel := multipart.NewWriter(&relBuf)
+	if hasText {
+		altBoundary, altBytes, err := buildAlternativeBytes(textBody, htmlBody)
+		if err != nil {
+			return "", nil, err
+		}
+		h := textproto.MIMEHeader{}
+		h.Set("Content-Type", fmt.Sprintf("multipart/alternative; boundary=%q", altBoundary))
+		part, err := rel.CreatePart(h)
+		if err != nil {
+			return "", nil, err
+		}
+		if _, err := part.Write(altBytes); err != nil {
+			return "", nil, err
+		}
+	} else {
+		if err := writeTextPart(rel, "text/html; charset=utf-8", htmlBody); err != nil {
+			return "", nil, err
+		}
+	}
+	for _, att := range inlineAtts {
+		if err := writeAttachmentPart(rel, att, true); err != nil {
+			return "", nil, err
+		}
+	}
+	if err := rel.Close(); err != nil {
+		return "", nil, err
+	}
+	return rel.Boundary(), relBuf.Bytes(), nil
+}
+
 // Synthesize builds a standards-compliant RFC 5322 MIME message from FlareMail's
-// stored MessageDetail and optional downloaded attachments.
+// stored MessageDetail and optional downloaded attachments, restoring inline
+// `cid:` images inside `multipart/related` and file attachments in `multipart/mixed`.
 func Synthesize(msg *client.MessageDetail, attachments []AttachmentData) ([]byte, error) {
 	var buf bytes.Buffer
 
@@ -121,73 +248,100 @@ func Synthesize(msg *client.MessageDetail, attachments []AttachmentData) ([]byte
 	}
 	writeHeader("MIME-Version", "1.0")
 
+	var inlineAtts []AttachmentData
+	var regularAtts []AttachmentData
+	for _, att := range attachments {
+		if isInlineAttachment(att.Meta) {
+			inlineAtts = append(inlineAtts, att)
+		} else {
+			regularAtts = append(regularAtts, att)
+		}
+	}
+
+	htmlBody := restoreInlineCIDs(msg.HTML, inlineAtts)
 	hasText := strings.TrimSpace(msg.Text) != ""
-	hasHTML := strings.TrimSpace(msg.HTML) != ""
-	hasAtts := len(attachments) > 0
-
-	if !hasAtts && hasText && !hasHTML {
-		writeHeader("Content-Type", "text/plain; charset=utf-8")
-		writeHeader("Content-Transfer-Encoding", "base64")
-		buf.WriteString("\r\n")
-		writeBase64Lines(&buf, []byte(msg.Text))
-		return buf.Bytes(), nil
+	hasHTML := strings.TrimSpace(htmlBody) != ""
+	hasInline := len(inlineAtts) > 0 && hasHTML
+	if len(inlineAtts) > 0 && !hasHTML {
+		// No HTML body to reference CIDs; treat inline items as regular attachments.
+		regularAtts = append(inlineAtts, regularAtts...)
+		inlineAtts = nil
 	}
+	hasRegular := len(regularAtts) > 0
 
-	if !hasAtts && hasHTML && !hasText {
-		writeHeader("Content-Type", "text/html; charset=utf-8")
-		writeHeader("Content-Transfer-Encoding", "base64")
-		buf.WriteString("\r\n")
-		writeBase64Lines(&buf, []byte(msg.HTML))
-		return buf.Bytes(), nil
-	}
-
-	if !hasAtts {
-		// multipart/alternative (text + html, or empty text)
-		mw := multipart.NewWriter(&buf)
-		writeHeader("Content-Type", fmt.Sprintf("multipart/alternative; boundary=%q", mw.Boundary()))
-		buf.WriteString("\r\n")
-		if err := writeTextPart(mw, "text/plain; charset=utf-8", msg.Text); err != nil {
+	// Case 1: Plain body only (no inline, no regular attachments)
+	if !hasInline && !hasRegular {
+		if hasText && !hasHTML {
+			writeHeader("Content-Type", "text/plain; charset=utf-8")
+			writeHeader("Content-Transfer-Encoding", "base64")
+			buf.WriteString("\r\n")
+			writeBase64Lines(&buf, []byte(msg.Text))
+			return buf.Bytes(), nil
+		}
+		if hasHTML && !hasText {
+			writeHeader("Content-Type", "text/html; charset=utf-8")
+			writeHeader("Content-Transfer-Encoding", "base64")
+			buf.WriteString("\r\n")
+			writeBase64Lines(&buf, []byte(htmlBody))
+			return buf.Bytes(), nil
+		}
+		altBoundary, altBytes, err := buildAlternativeBytes(msg.Text, htmlBody)
+		if err != nil {
 			return nil, err
 		}
-		if hasHTML {
-			if err := writeTextPart(mw, "text/html; charset=utf-8", msg.HTML); err != nil {
-				return nil, err
-			}
-		}
-		if err := mw.Close(); err != nil {
-			return nil, err
-		}
+		writeHeader("Content-Type", fmt.Sprintf("multipart/alternative; boundary=%q", altBoundary))
+		buf.WriteString("\r\n")
+		buf.Write(altBytes)
 		return buf.Bytes(), nil
 	}
 
-	// multipart/mixed with body + attachments
+	// Case 2: Inline CID images without regular file attachments -> multipart/related
+	if hasInline && !hasRegular {
+		relBoundary, relBytes, err := buildRelatedBytes(msg.Text, htmlBody, hasText, inlineAtts)
+		if err != nil {
+			return nil, err
+		}
+		writeHeader("Content-Type", fmt.Sprintf("multipart/related; boundary=%q", relBoundary))
+		buf.WriteString("\r\n")
+		buf.Write(relBytes)
+		return buf.Bytes(), nil
+	}
+
+	// Case 3: Regular file attachments (with optional multipart/related inside) -> multipart/mixed
 	mixed := multipart.NewWriter(&buf)
 	writeHeader("Content-Type", fmt.Sprintf("multipart/mixed; boundary=%q", mixed.Boundary()))
 	buf.WriteString("\r\n")
 
-	if hasText && hasHTML {
-		var altBuf bytes.Buffer
-		alt := multipart.NewWriter(&altBuf)
-		if err := writeTextPart(alt, "text/plain; charset=utf-8", msg.Text); err != nil {
-			return nil, err
-		}
-		if err := writeTextPart(alt, "text/html; charset=utf-8", msg.HTML); err != nil {
-			return nil, err
-		}
-		if err := alt.Close(); err != nil {
+	if hasInline {
+		relBoundary, relBytes, err := buildRelatedBytes(msg.Text, htmlBody, hasText, inlineAtts)
+		if err != nil {
 			return nil, err
 		}
 		h := textproto.MIMEHeader{}
-		h.Set("Content-Type", fmt.Sprintf("multipart/alternative; boundary=%q", alt.Boundary()))
+		h.Set("Content-Type", fmt.Sprintf("multipart/related; boundary=%q", relBoundary))
 		part, err := mixed.CreatePart(h)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := part.Write(altBuf.Bytes()); err != nil {
+		if _, err := part.Write(relBytes); err != nil {
+			return nil, err
+		}
+	} else if hasText && hasHTML {
+		altBoundary, altBytes, err := buildAlternativeBytes(msg.Text, htmlBody)
+		if err != nil {
+			return nil, err
+		}
+		h := textproto.MIMEHeader{}
+		h.Set("Content-Type", fmt.Sprintf("multipart/alternative; boundary=%q", altBoundary))
+		part, err := mixed.CreatePart(h)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := part.Write(altBytes); err != nil {
 			return nil, err
 		}
 	} else if hasHTML {
-		if err := writeTextPart(mixed, "text/html; charset=utf-8", msg.HTML); err != nil {
+		if err := writeTextPart(mixed, "text/html; charset=utf-8", htmlBody); err != nil {
 			return nil, err
 		}
 	} else {
@@ -196,48 +350,8 @@ func Synthesize(msg *client.MessageDetail, attachments []AttachmentData) ([]byte
 		}
 	}
 
-	for _, att := range attachments {
-		mimeType := strings.TrimSpace(att.Meta.MimeType)
-		if baseType, _, err := mime.ParseMediaType(mimeType); err == nil && baseType != "" {
-			mimeType = baseType
-		} else if mimeType == "" {
-			mimeType = "application/octet-stream"
-		}
-		filename := att.Meta.Filename
-		if filename == "" {
-			filename = "attachment"
-		}
-		disp := att.Meta.Disposition
-		if disp == "" {
-			if att.Meta.Type == 1 || att.Meta.ContentID != "" {
-				disp = "inline"
-			} else {
-				disp = "attachment"
-			}
-		}
-		h := textproto.MIMEHeader{}
-		if ct := mime.FormatMediaType(mimeType, map[string]string{"name": filename}); ct != "" {
-			h.Set("Content-Type", ct)
-		} else {
-			h.Set("Content-Type", "application/octet-stream")
-		}
-		if cd := mime.FormatMediaType(disp, map[string]string{"filename": filename}); cd != "" {
-			h.Set("Content-Disposition", cd)
-		} else {
-			h.Set("Content-Disposition", disp)
-		}
-		h.Set("Content-Transfer-Encoding", "base64")
-		if att.Meta.ContentID != "" {
-			cid := strings.Trim(att.Meta.ContentID, "<>")
-			h.Set("Content-ID", "<"+cid+">")
-		}
-		part, err := mixed.CreatePart(h)
-		if err != nil {
-			return nil, err
-		}
-		var b64 bytes.Buffer
-		writeBase64Lines(&b64, att.Data)
-		if _, err := part.Write(b64.Bytes()); err != nil {
+	for _, att := range regularAtts {
+		if err := writeAttachmentPart(mixed, att, false); err != nil {
 			return nil, err
 		}
 	}
