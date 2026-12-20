@@ -1,6 +1,6 @@
 export const SCHEMA_PATCH_CATALOG = [
 	{ version: 1200, label: 'v1.2.0', descKey: 'schemaPatch1200' },
-	{ version: 1201, label: 'v1.3.0', descKey: 'schemaPatch1201' },
+	{ version: 1201, label: 'v1.2.1', descKey: 'schemaPatch1201' },
 ];
 
 export const LATEST_SCHEMA_VERSION = 1201;

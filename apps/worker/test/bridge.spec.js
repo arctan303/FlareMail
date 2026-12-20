@@ -147,7 +147,7 @@ describe.sequential('IMAP / SMTP Bridge (Schema 1201, Admin Config, Dual Auth & 
 		const secret = enableJson.data.secret;
 
 		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-			new Response(JSON.stringify({ ok: true, version: '1.3.0' }), {
+			new Response(JSON.stringify({ ok: true, version: '1.2.1' }), {
 				status: 200,
 				headers: { 'Content-Type': 'application/json' },
 			})
@@ -161,7 +161,7 @@ describe.sequential('IMAP / SMTP Bridge (Schema 1201, Admin Config, Dual Auth & 
 		expect(testRes.status).toBe(200);
 		const testData = (await testRes.json()).data;
 		expect(testData.ok).toBe(true);
-		expect(testData.version).toBe('1.3.0');
+		expect(testData.version).toBe('1.2.1');
 		expect(fetchSpy).toHaveBeenCalledWith(
 			'https://bridge.example.com/health',
 			expect.objectContaining({
