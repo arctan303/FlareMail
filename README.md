@@ -1,82 +1,97 @@
-<h1 align="center">
-  <img src="./assets/flaremail-wordmark.svg" width="205" height="48" alt="FlareMail" />
-</h1>
+<p align="center">
+  <a href="https://flaremail.arcinks.com/en">
+    <img src="./assets/flaremail-logo.svg" width="84" height="84" alt="FlareMail" />
+  </a>
+</p>
+
+<h1 align="center">FlareMail</h1>
 
 <p align="center">
-  <strong>你的域名，你的邮箱。</strong><br />
-  部署在自己的 Cloudflare 账号，支持日常收发、多域名别名与 CLI / MCP 助手接入。<br />
-  <em>Your domain, your mailbox. Self-hosted personal email on your own Cloudflare account.</em>
+  <strong>Your domain, your mailbox.</strong><br />
+  Self-hosted personal email on Cloudflare Workers with CLI &amp; MCP.
 </p>
 
 <p align="center">
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.2.1-blue" alt="Version: 1.2.1" /></a>
-  <a href="THIRD-PARTY-NOTICES.md"><img src="https://img.shields.io/badge/License-AGPL%203.0-blue.svg" alt="License: AGPL 3.0" /></a>
-  <img src="https://img.shields.io/badge/Platform-Cloudflare%20Workers-F38020.svg?logo=cloudflare&logoColor=white" alt="Cloudflare Workers" />
+  <a href="THIRD-PARTY-NOTICES.md"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License: AGPL-3.0" /></a>
+  <img src="https://img.shields.io/badge/platform-Cloudflare%20Workers-F38020?logo=cloudflare&logoColor=white" alt="Cloudflare Workers" />
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a> ·
-  <a href="README-en.md">English</a> ·
-  <a href="https://flaremail.arcinks.com/">官网</a> ·
-  <a href="https://flaremail.arcinks.com/inbox">在线体验</a> ·
-  <a href="https://flaremail.arcinks.com/docs/introduction">使用文档</a> ·
+  <a href="README.md">English</a> ·
+  <a href="README-zh.md">简体中文</a> ·
+  <a href="https://flaremail.arcinks.com/en">Website</a> ·
+  <a href="https://flaremail.arcinks.com/inbox">Live Demo</a> ·
+  <a href="https://flaremail.arcinks.com/en/docs/introduction">Docs</a> ·
   <a href="https://github.com/arctan303/FlareMail/releases">Releases</a>
 </p>
 
-FlareMail 是面向个人的开源域名邮箱，网页、API、MCP 与邮件处理运行在单个 Cloudflare Worker 中，全部数据保存在你自己的 Cloudflare 账号，无需购买或维护 VPS。
+<p align="center">
+  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/arctan303/FlareMail">
+    <img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" />
+  </a>
+</p>
 
-## 官网与在线体验
+<p align="center">
+  <a href="https://flaremail.arcinks.com/inbox">
+    <img src="./assets/screenshots/inbox-en.png" width="900" alt="FlareMail Inbox" />
+  </a>
+</p>
 
-**[访问 FlareMail 官网](https://flaremail.arcinks.com/)** · **[打开在线体验 →](https://flaremail.arcinks.com/inbox)**
+## Why FlareMail?
 
-打开体验邮箱即可直接试用会话阅读、搜索、切换别名、撰写回复与草稿管理，支持桌面与手机访问（使用内存示例数据，刷新即重置）。
+Most Cloudflare email projects are built for disposable verification codes. **FlareMail is built to be your daily-driver mailbox** — keeping the web UI, API, MCP server, and inbound mail handler inside your own Cloudflare account.
 
-## 核心功能
+- **Built for everyday email** — Gmail-style conversation threads, folded quotes, aliases, signatures, undo send, and `.eml` export in a fast, responsive web app.
+- **Ready for AI agents** — Native stateless MCP endpoint (11 tools) and HTTP CLI protected by scoped multi-tokens (`mail:read`, `mail:send`, `mail:modify`), so you can safely give an assistant its own domain mailbox.
+- **Serverless by default, IMAP when you want it** — Runs with zero VPS on Cloudflare Workers. Need Apple Mail or Thunderbird? Enable the optional Go IMAP/SMTP bridge (Beta) on your own server.
 
-- **多域名与别名**：在一个实例里管理多个域名和别名，支持顶部一键切换/新建、隔离区一键转正，按需邀请家人使用。
-- **顺手的日常读信**：Gmail 式会话归组与引用折叠、收发回复与附件、发件签名、常用附件库、原始信头与 `.eml` 导出、30 天回收站与发送撤销。
-- **现代 Web 客户端**：桌面与手机自适应布局、中英双语、深浅色主题、完整键盘快捷键与可安装的 PWA。
-- **原生 CLI 与 MCP**：多 Token 细粒度权限（只读 / 发送 / 整理），提供标准 HTTP CLI 与无状态 MCP 11 项工具，直接接入你的脚本或 AI 助手。
-- **管理与升级**：网页管理域名、成员、站点品牌、Google 登录与 Turnstile；后续版本可通过 GitHub Actions 网页一键同步升级。
+## Features
 
-## 快速部署
+- **Multi-domain & aliases**: Manage multiple domains and aliases in one inbox, switch or create aliases from the top bar, promote quarantined addresses in one click, and invite family members when needed.
+- **Comfortable daily reading & writing**: Conversation threads with folded quotes, attachments, per-address signatures, reusable attachment library, raw headers & `.eml` export, 30-day trash, and undo send.
+- **Modern web client**: Responsive desktop & mobile layout, English & Chinese UI, light & dark themes, full keyboard shortcuts, and installable PWA.
+- **CLI & MCP integration**: Granular scoped multi-token auth powering a full HTTP CLI and stateless MCP endpoint for scripts and AI assistants.
+- **Optional IMAP / SMTP Bridge (Beta)**: Pair with an extra VPS to read, organize, and reply with original aliases from built-in mail apps; disabled by default with no impact on the single-Worker setup.
+- **Web admin & easy upgrades**: Manage domains, members, branding, Google sign-in, and Turnstile from the browser; sync future releases via GitHub Actions.
 
-准备自己的 **Cloudflare 账号、GitHub 账号和托管在 Cloudflare DNS 的域名**，在浏览器即可三步上线：
+## Quick Deploy
+
+You need a **Cloudflare account**, a **GitHub account**, and a **domain on Cloudflare DNS**:
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/arctan303/FlareMail)
 
-1. **部署应用**：点击按钮创建 Worker、D1 与 KV，设置并保存独立的 `SETUP_SECRET` 安装凭据。
-2. **向导初始化**：打开部署后的地址，创建管理员邮箱与域名。
-3. **接通收发**：配置 Cloudflare Email Routing 收信路由与 Resend（或 Cloudflare Email Sending）发信服务，再用外部邮箱互发一封测试信即可开始使用。
+1. **Deploy the app**: Create the Worker, D1 database, and KV namespace, and save your own `SETUP_SECRET`.
+2. **Finish web setup**: Open the deployed URL to create your admin mailbox and configure your domain.
+3. **Connect email delivery**: Enable Cloudflare Email Routing for inbound mail and Resend (or Cloudflare Email Sending) for outbound mail, then send a test email from an external mailbox.
 
-Cloudflare 免费计划与 Resend 免费额度即可覆盖个人日常使用，R2 对象存储按需开启。详细步骤见[部署指南](https://flaremail.arcinks.com/docs/deployment)与[费用与准备](https://flaremail.arcinks.com/docs/costs)。
+Cloudflare's free plan and Resend's free tier cover typical personal daily use; R2 object storage is optional. See the [deployment guide](https://flaremail.arcinks.com/en/docs/deployment) and [costs & preparation](https://flaremail.arcinks.com/en/docs/costs) for details.
 
-## 使用文档
+## Documentation
 
-完整文档请访问 **[FlareMail 在线文档](https://flaremail.arcinks.com/docs/introduction)**：
+- [Meet FlareMail](https://flaremail.arcinks.com/en/docs/introduction) — Overview and architecture
+- [Deploy your mailbox](https://flaremail.arcinks.com/en/docs/deployment) — Step-by-step setup, receiving & sending
+- [Personal domain mailbox](https://flaremail.arcinks.com/en/docs/personal-mailbox) — Daily workflow with aliases and domains
+- [CLI & MCP for AI assistants](https://flaremail.arcinks.com/en/docs/cli) — Scoped tokens, HTTP CLI, and 11 MCP tools ([use case guide](https://flaremail.arcinks.com/en/docs/assistant-mailbox))
+- [IMAP / SMTP Bridge (Beta)](https://flaremail.arcinks.com/en/docs/bridge) — Optional VPS bridge for native mail clients
 
-| 主题 | 文档 |
-| --- | --- |
-| 开始使用 | [认识 FlareMail](https://flaremail.arcinks.com/docs/introduction) · [在线体验](https://flaremail.arcinks.com/docs/experience) · [费用与准备](https://flaremail.arcinks.com/docs/costs) · [部署邮箱](https://flaremail.arcinks.com/docs/deployment) |
-| 使用场景 | [个人域名邮箱](https://flaremail.arcinks.com/docs/personal-mailbox) · [给助手一个邮箱](https://flaremail.arcinks.com/docs/assistant-mailbox) |
-| 配置 | [收信配置](https://flaremail.arcinks.com/docs/receiving) · [发信配置](https://flaremail.arcinks.com/docs/sending) · [配置与存储](https://flaremail.arcinks.com/docs/configuration) · [管理员配置](https://flaremail.arcinks.com/docs/administration) |
-| 使用与集成 | [日常使用](https://flaremail.arcinks.com/docs/usage) · [CLI / Agent](https://flaremail.arcinks.com/docs/cli) |
-| 维护与帮助 | [更新与恢复](https://flaremail.arcinks.com/docs/updates) · [常见问题](https://flaremail.arcinks.com/docs/faq) · [开源与许可](https://flaremail.arcinks.com/docs/licenses) |
-| 开发 | [本地开发](https://flaremail.arcinks.com/docs/getting-started) |
+## Local Development & Contributing
 
-## 本地开发
+<details>
+<summary>Show local development commands and contribution notes</summary>
 
-需要 Node.js ≥ 22.12 与 pnpm 10.34.5：
+Requires **Node.js ≥ 22.12** and **pnpm 10.34.5**:
 
 ```sh
 npx --yes pnpm@10.34.5 install --frozen-lockfile
 npx --yes pnpm@10.34.5 dev
 ```
 
-- `apps/web`：Vue 3、Vite 与 Element Plus 前端。
-- `apps/worker`：Cloudflare Workers、Hono 后端与数据库迁移。
+- `apps/web`: Vue 3, Vite, and Element Plus frontend.
+- `apps/worker`: Cloudflare Workers, Hono backend, and database migrations.
+- `bridge`: Optional IMAP / SMTP Bridge (Go, Beta; run `cd bridge && go test ./...`).
 
-详细本地运行与模拟收信见[本地开发文档](https://flaremail.arcinks.com/docs/getting-started)。提交代码前请运行测试与构建：
+Run tests and build before opening a pull request (target the `dev` branch; `main` tracks the latest stable release):
 
 ```sh
 npx --yes pnpm@10.34.5 test:web
@@ -84,16 +99,16 @@ npx --yes pnpm@10.34.5 test:worker
 npx --yes pnpm@10.34.5 build
 ```
 
-## 反馈与贡献
+See [local development](https://flaremail.arcinks.com/en/docs/getting-started) for inbound mail simulation and [RELEASING.md](RELEASING.md) for the release workflow.
 
-- 交流与建议：[GitHub Discussions](https://github.com/arctan303/FlareMail/discussions)
-- 问题反馈：[GitHub Issues](https://github.com/arctan303/FlareMail/issues)
-- 安全漏洞：[SECURITY.md](SECURITY.md)
+</details>
 
-`main` 保持最新稳定版本，`dev` 用于日常开发；参与贡献请从 `dev` 切出分支，发版流程见 [RELEASING.md](RELEASING.md)。
+## Feedback & License
 
-## 许可证
+- Questions & ideas: [GitHub Discussions](https://github.com/arctan303/FlareMail/discussions)
+- Bug reports: [GitHub Issues](https://github.com/arctan303/FlareMail/issues)
+- Security reports: [SECURITY.md](SECURITY.md)
 
-FlareMail 自有源码采用 [MIT](LICENSE)，完整分发物整体按 **AGPL-3.0-or-later** 提供，详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+FlareMail's original source is under [MIT](LICENSE). The complete distribution is provided under **AGPL-3.0-or-later**; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-FlareMail 是一方产品之一，维护者将其作为日常主力邮箱使用。
+FlareMail is an Arcinks first-party project, used daily as the maintainer's primary mailbox.
